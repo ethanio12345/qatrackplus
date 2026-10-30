@@ -17,7 +17,7 @@
 
 - [x] 3.1 ruff + black + `manage.py check` clean.
 - [x] 3.2 `pytest qatrack/reports/tests/test_daily_bundle.py` green (14 passed, sqlite swap procedure).
-- [ ] 3.3 After the historical backfill completes: regenerate one daily bundle for a month with MPC data and eyeball the PDF (constancy + MPC sections, chart links).
+- [x] 3.3 After the historical backfill completes: regenerate one daily bundle for a month with MPC data and eyeball the PDF (constancy + MPC sections, chart links). Verified 2026-10-30 with live LA524 data (4 MPC UTCs + Daily Constancy, 164 MPC rows in the PDF).
 
 ## 4. Ops follow-ups (post-backfill)
 
