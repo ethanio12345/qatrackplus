@@ -11,7 +11,7 @@ archive system. The archive is built on top of the existing
 | Report framework (BaseReport, formats, scheduling) | `qatrack/reports/reports.py`, `qatrack/reports/tasks.py` |
 | UTC selection rule | `qatrack/reports/qa_selection.py` (`select_archive_utcs`, `previous_month_window`, `resolve_window`, `LINAC_UNIT_TYPE_NAMES`) |
 | Archive (per-UTC PDF → zip → email/mirror) | `qatrack/reports/qa_archive.py` (`generate_archive`, `render_utc_pdf`, `email_archive`, `copy_to_mirror`, `default_out_dir`) |
-| Daily QA bundle (constancy physics tests) | `qatrack/reports/qc/daily_bundle.py` (`generate_daily_bundles`, `resolve_current_daily_constancy_utc`) |
+| Daily QA bundle (constancy physics tests + MPC suites) | `qatrack/reports/qc/daily_bundle.py` (`generate_daily_bundles`, `resolve_current_daily_constancy_utc`, `resolve_mpc_utcs`) |
 | Chart-link helper + templatetag | `qatrack/reports/chart_links.py`, `qatrack/reports/templatetags/chart_links.py` |
 | Management commands | `archive_linac_qa`, `daily_qa_bundle`, `setup_qa_report_schedules` (in `qatrack/qa/management/commands/`) |
 | django-q entry points | `qatrack/reports/tasks.py` (`run_linac_qa_archive`, `run_daily_qa_bundle`) |
@@ -23,10 +23,12 @@ archive system. The archive is built on top of the existing
 - **One PDF per selected UTC** (archive) / **one PDF per linac** (daily bundle),
   zipped together, written to the `pdf` folder and mirrored to the network
   drive `P:\4. Software\QATrackPlus` (`/mnt/oncology_d/Physics Data/4. Software/QATrackPlus`).
-- **Daily bundle is constancy-only.** It renders the unit's current Daily
-  Constancy Check UTC (output/field-width/flatness/symmetry/energy/center). The
-  RT/MPC daily list is intentionally excluded at this stage (RT resolution
-  helpers are retained for a future revision). See design D4.
+- **Daily bundle is constancy + MPC.** It renders the unit's current Daily
+  Constancy Check UTC (output/field-width/flatness/symmetry/energy/center)
+  *plus* the unit's active MPC UTCs (`MPC: *`, QCPump suites) through one
+  shared render — TLIs interleave chronologically, sectioned per test list,
+  chart links on. The RT "Daily QA (RTs)" list stays excluded
+  (`resolve_rt_daily_utc` is a historical helper).
 - **Chart links, not images.** PDFs render tabular data plus clickable links to
   the live `/qa/charts/` (run) and `/qa/charts/control_chart.png` (control)
   endpoints — gated by `include_chart_links` (off by default, so existing saved

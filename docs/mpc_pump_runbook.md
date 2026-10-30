@@ -1,0 +1,115 @@
+# MPC → QATrack+ pump runbook
+
+Varian MPC results flow into QATrack+ via off-the-shelf QCPump (`QATrackMPCPump`)
+running headless on this server. This runbook covers daily operation, failure
+modes, backfills, and the LA512 archive converter.
+
+## Architecture
+
+```
+<machine shares>                       ~/.config/qcpump/pumps/MPC_*/config.json
+  /mnt/va_transfer_ro/<M>/TDS/   ──┐
+  (CST, LA2, LA3, LA4, LA5,      ──┼──> run_mpc_pump.py (flock /tmp/qcpump-mpc.lock)
+   OBK, RFT)                     ──┘          │ HTTP API (token auth)
+                                              ▼
+~/mpc_archive_csv/LA512/TDS  ──────┘    QATrack+ (UTC = list name, serial routing)
+  (converter output, one-shot)
+```
+
+- **7 pump configs**: MPC_CST, MPC_LA2, MPC_LA3, MPC_LA4 (inactive/one-shot),
+  MPC_LA5, MPC_OBK, MPC_RFT. QCPump enforces unique *names* only, so duplicate
+  pump types are fine. The 2024-vintage attempt configs live in
+  `~/.config/qcpump/pumps_attic/` (dead API URL — do not reactivate).
+- **Tolerances** were derived per machine from each machine's own `Results.csv`
+  `Threshold` column (action = threshold, warn = 75 %) by `setup_mpc_tests`.
+  Audited uniform across machines (0 deviations).
+- **Lists** (one per template family): `MPC: Beam Checks`, `MPC: Geometry
+  Checks`, `MPC: Enhanced Couch Checks`, `MPC: Enhanced MLC Checks`,
+  `MPC: Collimation Devices Checks`, `MPC: Beam and Geometry Checks` (pre-2018
+  short-name files). UTC names equal list names verbatim — the pump looks the
+  UTC up by exact (name, unit) and requires exactly one match.
+- **Lists are per template family and shared across units**: tests for other
+  units' beams are autoskipped (`skipped=True, not_done → Approved`), so daily
+  TLIs always fully fill. All MPC tests carry the Default AutoReviewRuleSet, so
+  passing TLIs auto-review.
+- **kV filter checks are DXR-only** — not part of the linac MPC flow; scoped via
+  `condition_unit_allowlists` in `myqa_centre_config.yaml` for the myQA side.
+
+## Daily operation
+
+- User systemd timer `qcpump-mpc.timer` (OnCalendar `*:0/15`) →
+  `qcpump-mpc.service` → `~/qcpump-runner/run_mpc_pump.py`. Linger is on, so it
+  runs logged out.
+- Mutual exclusion: the runner holds `/tmp/qcpump-mpc.lock`; a cycle firing
+  during a backfill logs "Another qcpump-mpc run is active; exiting" and exits 0.
+- Logs: `journalctl --user -u qcpump-mpc` (cycles) and
+  `~/qcpump-runner/logs/` (backfills).
+- Config history-days = 2 for recurring pumps. The pump dedups via `user_key`
+  (`QCPump/MPC/<serial>/<date>/<check-type>`), so re-scans are harmless.
+
+## Failure modes
+
+| Symptom | Cause | Action |
+|---|---|---|
+| `No QATrack+ Unit found with Serial Number X` | unit serial mismatch | fix `units_unit.serial_number` (pump routes by it); serials: CST 2361, LA2 6406, LA3 2972, LA414 1733, LA512 1182, LA524 6713, OBK 2362, RFT 7686 |
+| `Skipping unparsable MPC results file` | stray/non-MPC CSV in share (expected; e.g. KVSCheckTemplate dirs) | none — defensive skip, logged |
+| Cycle finds nothing for a machine | share unmounted | check `mount | grep va_transfer_ro`; remount, next cycle catches up (history-days window permitting) |
+| TLIs land unreviewed | a Test lost its AutoReviewRuleSet | re-run `setup_mpc_tests --apply` (idempotent stamping) |
+| Pump "No UTC for unit" | UTC missing/renamed | UTC name must equal list name verbatim; re-run `setup_mpc_tests --apply` |
+| Whole cycle fails | API down / token expired | check `http://localhost:8081/qatrack/api/` + token in pump configs |
+
+## Backfill / re-backfill
+
+```bash
+cd ~/qcpump-runner
+./generate_mpc_configs.py 4000          # widen history window (or use --history-days)
+nohup ~/venvs/qcpump/bin/python -u run_mpc_pump.py --history-days 4000 \
+    > logs/backfill_$(date +%F).log 2>&1 &
+./generate_mpc_configs.py 2             # reset recurring window afterwards
+```
+
+- `--pumps MPC_LA4` + `--history-days` runs inactive/one-shot pumps too.
+- API throttle is 0.2 s → ~13 TLIs/min; a full-centre backfill takes hours.
+- Verification after a backfill: TLI counts per unit, dedup (a re-run adds
+  nothing), pass/fail vs MPC's own `Evaluation Result` column, reviewed status.
+
+## LA512 xlsx archive converter
+
+LA512 (SN1182, decommissioned) has **no TDS share** — its history exists only
+as xlsx exports in `va_transfer_physics_qa/05 LA5/MPC/`
+(`Results_SN<sn>_<YYYYMMDD>-<HH>_<MM>.xlsx`, sheets per beam/check, bare metric
+names, unreliable `Reference Date` — always use the filename date).
+
+```bash
+cd ~/Github/qatrackplus
+uv run python ~/mpc_audit/convert_mpc_xlsx.py            # SN1182 -> ~/mpc_archive_csv/LA512
+uv run python ~/mpc_audit/convert_mpc_xlsx.py --limit 3  # smoke test
+uv run python manage.py setup_mpc_tests --apply --machines LA512
+~/venvs/qcpump/bin/python ~/qcpump-runner/run_mpc_pump.py \
+    --pumps MPC_LA512 --history-days 4000                # config added via generate_mpc_configs.py
+```
+
+- The converter writes TDS-style `NDS-WKS-SN<sn>-<date>-NNNN-<Template>`
+  trees with thresholds from `~/mpc_audit/reference_thresholds.json` (live-share
+  inventory; uniform across machines). Unmatched row names are logged, never
+  dropped.
+- Sheet mapping: beam sheets → `BeamCheckTemplate<sheet>`; `6xMVkV` → plain
+  `GeometryCheckTemplate6xMVkV` + `...EnhancedCouch` (the sheet is a merged
+  export); `6x_MLC` → `CollimationDevicesCheckTemplate6x`; `6x_MLC (TB3)` is a
+  strict subset of `6x_MLC` and is skipped.
+- SN6713 (LA524) files duplicate the live LA5 TDS feed — skipped by default
+  (`--sn SN6713` to include; user_key dedup makes overlap harmless).
+- Era differences mean `setup_mpc_tests --apply` may create new tests (e.g.
+  6HDTSE beams, older MLC summary rows) — expected; re-check the plan output.
+
+## Open physics decisions
+
+1. **Coast (CST) MPC** stopped 2026-10-16 — discontinued, or machine down?
+   If discontinued: deactivate CST MPC UTCs (stops due/overdue noise) and set
+   the pump config inactive; keep history.
+2. **Decommissioned units' MPC UTCs** (LA414, LA512) are active with a Daily
+   frequency — they show perpetually overdue once their one-shot backfill ends.
+   Deactivate the UTCs (history is untouched) after sign-off.
+3. **LA3's 2.5X / 6EHDTSE beams** — confirm intended unit energy caps; the MPC
+   data for them exists and will create tests on the next setup run if the
+   machine share carries them.

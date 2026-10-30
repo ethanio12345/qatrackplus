@@ -90,6 +90,19 @@ Everything is driven by what's in the myQA database (SQL Server, accessed via `p
 | `set_angular_wraparound` | Set angular tests (gantry/collimator/couch/etc.) to `type=wraparound` [0,360] + re-evaluate `pass_fail`. Idempotent. |
 | `setup_myqa_setup_schedule` | Register a weekly django-q Schedule that runs `setup_myqa_tests` (Sunday 02:00 local time, cron `0 2 * * 0`) so new unit↔TaskName combos are picked up automatically. Idempotent. |
 | `skip_inapplicable_myqa_tests` | Flag junk TestInstances: beam energies a unit doesn't have (per `unit_energy_caps`) and/or `--constant-readings` placeholder series (constant review-blocking readings in unreviewed sessions, per (unit,test,list); count-type metrics excluded), then re-run auto-approval. Also deactivates UTIs (`--deactivate-utis`), UTCs (`--deactivate-utcs --units 4,5`, or `--deactivate-list-utcs "<list>"` for retired lists), and force-closes leftover unreviewed sessions on decommissioned units (`--force-close-unreviewed --units 4,5`). `--no-scan` runs ancillary actions only. Dry-run by default; `--apply`. Idempotent. |
+| `flag_unperformed_utis` | Report active UTIs a unit has never performed but peers have (mis-assignment assessment). CSV report; `--deactivate` for reviewed batches. Idempotent. |
+| `setup_mpc_tests` | Create MPC test lists/tests/UTIs/UTCs from the machine TDS shares (or a converter-built tree via per-machine `root_override`). Slugs mirror qcpump's convention exactly; tolerances from each machine's Results.csv thresholds. `--dry-run`, `--machines`. Idempotent. |
+
+### MPC → QATrack+ pump (QCPump)
+
+Varian MPC results import via off-the-shelf QCPump, headless: user systemd
+timer `qcpump-mpc.timer` (every 15 min) → `~/qcpump-runner/run_mpc_pump.py`
+(one pump instance per machine share; configs in `~/.config/qcpump/pumps/`).
+Lists are per template family and shared across units — other units' beams
+autoskip (`not_done → Approved`), and every MPC test carries the Default
+AutoReviewRuleSet so passing TLIs auto-review. Full operations, failure modes,
+backfill and LA512 xlsx-archive converter procedures:
+[`docs/mpc_pump_runbook.md`](docs/mpc_pump_runbook.md).
 
 ### Operational workflow
 
