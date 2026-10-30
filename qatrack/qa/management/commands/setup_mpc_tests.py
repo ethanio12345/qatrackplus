@@ -40,6 +40,7 @@ from django.db import transaction
 
 from qatrack.myqa_import import _get_or_create_tolerance
 from qatrack.qa.models import (
+    AutoReviewRuleSet,
     Category,
     Frequency,
     Test,
@@ -264,6 +265,17 @@ def _default_category() -> Category:
     return Category.objects.get(pk=1)
 
 
+def _default_autoreview_ruleset():
+    """The Default AutoReviewRuleSet (ok/tolerance/no_tol/not_done → Approved).
+
+    API-uploaded TLIs auto-review per-Test via ``TestInstance.auto_review()``,
+    which reads ``Test.autoreviewruleset`` — unlike the ORM import path, there
+    is no explicit ``tli.auto_approve()`` call, so every MPC Test must carry
+    the Default set for passing TLIs to auto-approve.
+    """
+    return AutoReviewRuleSet.objects.filter(is_default=True).first()
+
+
 class Command(BaseCommand):
     help = (
         "Create TestLists/Tests/UTIs/UTCs (and serial-number fixes) for Varian "
@@ -417,6 +429,7 @@ class Command(BaseCommand):
                     defaults={
                         "name": name,
                         "type": "simple",
+                        "autoreviewruleset": _default_autoreview_ruleset(),
                         "description": (
                             f"Varian MPC metric from Results.csv: {csv_name}\n"
                             f"Check type: {check_type}. Uploaded by the QCPump "
@@ -441,6 +454,11 @@ class Command(BaseCommand):
                     test.save(update_fields=["name"])
             except Exception:
                 pass  # name collision — keep existing name
+        if not created and test.autoreviewruleset_id is None:
+            # pre-allowlist-era tests: stamp the Default auto-review rule set
+            # so API-uploaded TLIs can auto-review
+            test.autoreviewruleset = _default_autoreview_ruleset()
+            test.save(update_fields=["autoreviewruleset"])
         if created:
             counts["tests"] = counts.get("tests", 0) + 1
         return test, created
