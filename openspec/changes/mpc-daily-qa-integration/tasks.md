@@ -21,6 +21,6 @@
 
 ## 4. Ops follow-ups (post-backfill)
 
-- [ ] 4.1 Decide whether to deactivate the decommissioned units' (LA414/LA512) MPC UTCs after the one-shot backfill so they don't show perpetually overdue in due/overdue reporting.
-- [ ] 4.2 Update `AGENTS.md` (top-level + reports) with the MPC pump/runbook section (Phase 4 of the MPC plan).
-- [ ] 4.3 Confirm with physics: Coast (CST) MPC discontinued since 2026-10-16 — deactivate CST MPC UTCs/pump or keep polling?
+- [x] 4.1 Decommissioned units' (LA414/LA512) MPC UTCs: `auto_schedule=false` + `due_date=None` applied (13 UTCs incl. Coast) — import continues, no overdue notices. Durable via `auto_schedule: false` in `mpc_device_map.yaml`.
+- [x] 4.2 Update `AGENTS.md` (top-level + reports) with the MPC pump/runbook section (Phase 4 of the MPC plan).
+- [x] 4.3 CST disposition decided: decommissioned clinically but kept for research — pump stays recurring (fills whenever MPC runs), UTCs unscheduled so no overdue notices.

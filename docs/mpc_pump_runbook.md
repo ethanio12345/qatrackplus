@@ -102,14 +102,18 @@ uv run python manage.py setup_mpc_tests --apply --machines LA512
 - Era differences mean `setup_mpc_tests --apply` may create new tests (e.g.
   6HDTSE beams, older MLC summary rows) — expected; re-check the plan output.
 
-## Open physics decisions
+## Machine dispositions (decided 2026-10-30)
 
-1. **Coast (CST) MPC** stopped 2026-10-16 — discontinued, or machine down?
-   If discontinued: deactivate CST MPC UTCs (stops due/overdue noise) and set
-   the pump config inactive; keep history.
-2. **Decommissioned units' MPC UTCs** (LA414, LA512) are active with a Daily
-   frequency — they show perpetually overdue once their one-shot backfill ends.
-   Deactivate the UTCs (history is untouched) after sign-off.
-3. **LA3's 2.5X / 6EHDTSE beams** — confirm intended unit energy caps; the MPC
-   data for them exists and will create tests on the next setup run if the
-   machine share carries them.
+| Machine | Clinical status | Pump | MPC UTCs |
+|---|---|---|---|
+| LA2, LA3, LA524, OBK, RFT | active | recurring (15 min) | Daily frequency, auto-scheduled (due/overdue applies) |
+| Coast (CST) | **decommissioned clinically, kept for research** | recurring — keep filling | `auto_schedule=false`, `due_date=None` — **no overdue notices** |
+| LA414 | decommissioned | one-shot (done) | `auto_schedule=false` — no overdue notices |
+| LA512 | decommissioned | one-shot from xlsx archive | `auto_schedule=false` — no overdue notices |
+
+The `auto_schedule: false` flag lives in `mpc_device_map.yaml` per machine and
+is enforced by `setup_mpc_tests` on every run (including clearing any existing
+due date), so re-runs can't silently re-enable scheduling. CST's MPC data stop
+(2026-10-16) is consistent with its clinical decommissioning; if research use
+runs MPC again, the pump picks it up on the next cycle and the data imports as
+usual — it just never shows as due/overdue.

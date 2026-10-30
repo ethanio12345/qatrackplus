@@ -640,6 +640,10 @@ class Command(BaseCommand):
             for share, inventory in scans.items():
                 unit = units[share]
                 unit_name = machines[share]["unit_name"]
+                # Decommissioned/research machines keep importing but opt out of
+                # due-date scheduling (no overdue notices): device map
+                # "auto_schedule: false".
+                want_auto = bool(machines[share].get("auto_schedule", True))
                 for check_type, beams in sorted(inventory.items()):
                     list_name = f"{LIST_NAME_PREFIX}{check_type}"
                     tl = lists_by_name[list_name]
@@ -671,16 +675,26 @@ class Command(BaseCommand):
                         object_id=tl.pk,
                         defaults={
                             "active": True,
-                            "auto_schedule": True,
+                            "auto_schedule": want_auto,
                             "name": tl.name,
                         },
                     )
                     # The pump looks the UTC up by *name*; enforce name == list name.
-                    if utc.name != tl.name or not utc.active or not utc.auto_schedule:
+                    # auto_schedule follows the device map (false = research/
+                    # decommissioned machine: import but never schedule).
+                    if (
+                        utc.name != tl.name
+                        or not utc.active
+                        or utc.auto_schedule != want_auto
+                    ):
                         utc.name = tl.name
                         utc.active = True
-                        utc.auto_schedule = True
+                        utc.auto_schedule = want_auto
                         utc.save(update_fields=["name", "active", "auto_schedule"])
+                    if not want_auto and utc.due_date is not None:
+                        # research/decommissioned machine: no due-date scheduling
+                        utc.due_date = None
+                        utc.save(update_fields=["due_date"])
                     if utc_created:
                         counts["utcs"] = counts.get("utcs", 0) + 1
                         utc.visible_to.set(groups)
