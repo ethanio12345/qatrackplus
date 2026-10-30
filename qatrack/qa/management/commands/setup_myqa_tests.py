@@ -35,6 +35,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from qatrack.myqa_import import (
+    condition_unit_applicable,
     discover_condition_metadata,
     discover_conditions,
     discover_task_protocol,
@@ -504,11 +505,14 @@ class Command(BaseCommand):
                     if (unit.pk, test.pk) in existing_uti_keys:
                         continue
                     # Skip tests outside the unit's beam-energy caps (e.g.
-                    # electron conditions on a photons-only linac) — there is
-                    # no point giving the unit a UTI for a test it can never
-                    # perform. Historical UTIs are deactivated by
+                    # electron conditions on a photons-only linac) and tests
+                    # excluded from this unit by condition_unit_allowlists
+                    # (e.g. kV filter checks that only the DXR performs).
+                    # Historical UTIs are deactivated by
                     # skip_inapplicable_myqa_tests.
                     if not unit_energy_applicable(test.name, unit.number):
+                        continue
+                    if not condition_unit_applicable(test.name, unit.number):
                         continue
                     # tolerance=None per spec myqa-dosimetry-tolerances R1.
                     utis_to_create.append(

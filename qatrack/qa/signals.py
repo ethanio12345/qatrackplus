@@ -12,6 +12,7 @@ from django.utils import timezone
 from django_comments.models import Comment
 from django_comments.signals import comment_was_posted
 
+from qatrack.myqa_import import condition_unit_applicable
 from qatrack.service_log import models as sl_models
 
 from . import models
@@ -27,8 +28,11 @@ testlist_complete = Signal()
 def update_last_instances(test_list_instance):
     utc = test_list_instance.unit_test_collection
     try:
-        last_instance = models.TestListInstance.objects.complete().filter(unit_test_collection=utc
-                                                                          ).latest("work_completed")
+        last_instance = (
+            models.TestListInstance.objects.complete()
+            .filter(unit_test_collection=utc)
+            .latest("work_completed")
+        )
     except models.TestListInstance.DoesNotExist:
         last_instance = None
     except models.UnitTestCollection.DoesNotExist:
@@ -49,9 +53,12 @@ def update_last_instances(test_list_instance):
 def handle_se_statuses_post_tli_delete(test_list_instance):
 
     se_rtsqa_qs = sl_models.ServiceEvent.objects.filter(
-        returntoserviceqa__test_list_instance=test_list_instance, service_status__is_review_required=False
+        returntoserviceqa__test_list_instance=test_list_instance,
+        service_status__is_review_required=False,
     )
-    se_ib_qs = test_list_instance.serviceevents_initiated.filter(service_status__is_review_required=False)
+    se_ib_qs = test_list_instance.serviceevents_initiated.filter(
+        service_status__is_review_required=False
+    )
     default_ses = sl_models.ServiceEventStatus.get_default()
 
     se_rtsqa_qs.update(service_status=default_ses)
@@ -82,8 +89,8 @@ def testlistcycle_utcs(cycle):
 
     parents = models.UnitTestCollection.objects.filter(
         object_id=cycle.pk,
-        content_type__app_label='qa',
-        content_type__model='testlistcycle',
+        content_type__app_label="qa",
+        content_type__model="testlistcycle",
     ).select_related("unit", "assigned_to")
     return list(parents)
 
@@ -107,20 +114,21 @@ def testlist_utcs(test_list):
         test_lists.append(sublist.parent.pk)
 
         # case d
-        cycles += list(sublist.parent.testlistcycle_set.values_list('pk', flat=True))
+        cycles += list(sublist.parent.testlistcycle_set.values_list("pk", flat=True))
 
     # case c)
-    cycles += list(test_list.testlistcycle_set.values_list('pk', flat=True))
+    cycles += list(test_list.testlistcycle_set.values_list("pk", flat=True))
 
     utcs_tl = models.UnitTestCollection.objects.filter(
         Q(
             object_id__in=test_lists,
-            content_type__app_label='qa',
-            content_type__model='testlist',
-        ) | Q(
+            content_type__app_label="qa",
+            content_type__model="testlist",
+        )
+        | Q(
             object_id__in=cycles,
-            content_type__app_label='qa',
-            content_type__model='testlistcycle',
+            content_type__app_label="qa",
+            content_type__model="testlistcycle",
         )
     ).select_related("unit", "assigned_to")
 
@@ -138,7 +146,10 @@ def find_assigned_unit_test_collections(collection):
     elif model_name == "testlistcycle":
         return testlistcycle_utcs(collection)
     else:
-        raise TypeError("Model type %s is not handled by find_assigned_unit_test_collections" % model_name)
+        raise TypeError(
+            "Model type %s is not handled by find_assigned_unit_test_collections"
+            % model_name
+        )
 
 
 def update_unit_test_infos(collection):
@@ -156,9 +167,19 @@ def update_unit_test_infos(collection):
         ).select_related("test")
 
         existing_tests = [x.test for x in existing_uti_units]
-        missing_utis = [x for x in all_tests if x not in existing_tests]
+        # Honour the centre's condition_unit_allowlists (myqa_centre_config.yaml):
+        # conditions excluded for this unit (e.g. kV filter checks that only the
+        # DXR acquires) must not be re-created here on every membership save.
+        missing_utis = [
+            x
+            for x in all_tests
+            if x not in existing_tests
+            and condition_unit_applicable(x.name, utc.unit.number)
+        ]
         for test in missing_utis:
-            get_or_create_unit_test_info(unit=utc.unit, test=test, assigned_to=utc.assigned_to, active=True)
+            get_or_create_unit_test_info(
+                unit=utc.unit, test=test, assigned_to=utc.assigned_to, active=True
+            )
 
 
 @receiver(pre_save, sender=models.Test)
@@ -174,8 +195,8 @@ def on_test_save(*args, **kwargs):
 
         for ua in unit_assignments:
             if ua.reference and ua.reference.value not in (
-                0.,
-                1.,
+                0.0,
+                1.0,
             ):
                 raise ValidationError(
                     "Can't change test type to %s while this test is still assigned to "
@@ -188,9 +209,10 @@ def check_tli_flag(*args, **kwargs):
     """Flag this test list instance if required"""
     tli = kwargs["instance"]
     models.TestListInstance.objects.filter(pk=tli.pk).update(
-        flagged=tli.testinstance_set.
-        filter(Q(value=1, unit_test_info__test__flag_when=True)
-               | Q(value=0, unit_test_info__test__flag_when=False)).exists()
+        flagged=tli.testinstance_set.filter(
+            Q(value=1, unit_test_info__test__flag_when=True)
+            | Q(value=0, unit_test_info__test__flag_when=False)
+        ).exists()
     )
 
 
@@ -229,7 +251,7 @@ def test_added_to_list(*args, **kwargs):
     Test was added to a list (or sublist). Find all units this list
     is performed on and create UnitTestInfo for the Unit, Test pair.
     """
-    if (not loaded_from_fixture(kwargs)):
+    if not loaded_from_fixture(kwargs):
         update_unit_test_infos(kwargs["instance"].test_list)
 
 
@@ -239,7 +261,7 @@ def sublist_added_to_list(*args, **kwargs):
     Sublist was added to a list. Find all units this list
     is performed on and create UnitTestInfo for the Unit, Test pair.
     """
-    if (not loaded_from_fixture(kwargs)):
+    if not loaded_from_fixture(kwargs):
         update_unit_test_infos(kwargs["instance"].parent)
 
 
@@ -256,7 +278,7 @@ def test_list_added_to_cycle(*args, **kwargs):
     Test List was added to a cycle . Find all units this list
     is performed on and create UnitTestInfo for the Unit, Test pair.
     """
-    if (not loaded_from_fixture(kwargs)):
+    if not loaded_from_fixture(kwargs):
         update_unit_test_infos(kwargs["instance"].test_list)
 
 
@@ -276,8 +298,8 @@ def on_autoreviewrule_save(*args, **kwargs):
 @receiver(comment_was_posted, sender=Comment)
 def check_approved_statuses(*args, **kwargs):
 
-    if 'edit_tli' in kwargs and kwargs['edit_tli']:
-        tli_id = kwargs['comment'].object_pk
+    if "edit_tli" in kwargs and kwargs["edit_tli"]:
+        tli_id = kwargs["comment"].object_pk
         tli = models.TestListInstance.objects.get(pk=tli_id)
 
         default_status = sl_models.ServiceEventStatus.get_default()

@@ -274,3 +274,53 @@ class TestCreateMyqaUnitsClassification(TestCase):
         )
         assert _site_for("RFT26 - H197686") == ("westmead", "Westmead")
         assert _site_for("Unknown Device With No Prefix") is None
+
+
+class TestConditionUnitApplicable(TestCase):
+    """condition_unit_allowlists: kV-filter-style scoping (DXR-only checks)."""
+
+    def _call(self, name, unit_number, allowlists):
+        import qatrack.myqa_import as m
+
+        with mock.patch.object(
+            m,
+            "_load_centre_config",
+            return_value={"condition_unit_allowlists": allowlists},
+        ):
+            # the function reads the config each call; bypass the cache by
+            # patching the loader it uses
+            with mock.patch.object(m, "_CENTRE_CONFIG_CACHE", None):
+                return m.condition_unit_applicable(name, unit_number)
+
+    def test_unrestricted_when_no_allowlists(self):
+        assert self._call("6MV Output", 7, []) is True
+
+    def test_matching_pattern_excludes_non_listed_unit(self):
+        allowlists = [{"pattern": r"^Filter \d+", "units": [50]}]
+        assert self._call("Filter 1 - 75kV Center (crossline)", 7, allowlists) is False
+        assert self._call("Filter 9 (mm Cu)", 8, allowlists) is False
+
+    def test_listed_unit_is_allowed(self):
+        allowlists = [{"pattern": r"^Filter \d+", "units": [50]}]
+        assert self._call("Filter 1 - 75kV Center (crossline)", 50, allowlists) is True
+
+    def test_non_matching_conditions_unaffected(self):
+        allowlists = [{"pattern": r"^Filter \d+", "units": [50]}]
+        assert self._call("6MV Center (crossline)", 7, allowlists) is True
+
+    def test_multiple_entries_all_must_allow(self):
+        allowlists = [
+            {"pattern": r"^Filter", "units": [50]},
+            {"pattern": r"300kV", "units": [50, 51]},
+        ]
+        # "Filter 9 - 300kV ..." matches both entries: only 50 passes both
+        assert self._call("Filter 9 - 300kV Flatness", 50, allowlists) is True
+        assert self._call("Filter 9 - 300kV Flatness", 51, allowlists) is False
+
+    def test_unit_number_or_string_keys_accepted(self):
+        allowlists = [{"pattern": r"^Filter", "units": ["50"]}]
+        assert self._call("Filter 1 (mm Al)", 50, allowlists) is True
+
+    def test_blank_pattern_entry_is_ignored(self):
+        allowlists = [{"pattern": "", "units": [50]}]
+        assert self._call("6MV Output", 7, allowlists) is True

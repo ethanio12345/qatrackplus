@@ -373,6 +373,34 @@ def get_unit_energy_caps(unit_number: int) -> _EnergyCaps | None:
     return _normalise_energy_caps(raw)
 
 
+def get_condition_unit_allowlists() -> list[dict[str, Any]]:
+    """Return the ``condition_unit_allowlists`` config entries (possibly empty).
+
+    Each entry is ``{"pattern": <regex>, "units": [unit numbers]}``: conditions
+    whose name matches ``pattern`` are only applicable to the listed units.
+    """
+    return _load_centre_config().get("condition_unit_allowlists") or []
+
+
+def condition_unit_applicable(test_name: str, unit_number: int) -> bool:
+    """Is ``test_name`` allowed on ``unit_number`` per the condition allowlists?
+
+    Every entry whose ``pattern`` (re.search) matches the name must list the
+    unit for the condition to apply. Conditions matching no entry are
+    unrestricted. Complements the beam-energy caps for name families that
+    carry no MV/MeV token (e.g. kV filter checks that only the DXR performs).
+    """
+    for entry in get_condition_unit_allowlists():
+        pattern = entry.get("pattern")
+        units = entry.get("units") or []
+        if not pattern:
+            continue
+        if re.search(pattern, test_name):
+            if unit_number not in units and str(unit_number) not in units:
+                return False
+    return True
+
+
 def energy_applicable(test_name: str, caps: _EnergyCaps | None) -> bool:
     """Is ``test_name`` compatible with a unit whose caps are ``caps``?
 
@@ -2260,13 +2288,21 @@ def import_session(
     # importing at all.
     caps = get_unit_energy_caps(unit_number)
     results, n_inapplicable = _apply_energy_caps(results, caps)
-    if caps is not None and not results:
+    n_cond_excluded = 0
+    for name in list(results):
+        if not condition_unit_applicable(name, unit_number):
+            del results[name]
+            n_cond_excluded += 1
+    if (caps is not None or n_cond_excluded) and not results:
+        reason = f"all {n_inapplicable + n_cond_excluded} condition(s) outside unit {unit_number}'s energy caps"
+        if n_cond_excluded:
+            reason = (
+                f"all {n_inapplicable + n_cond_excluded} condition(s) outside "
+                f"unit {unit_number}'s energy caps / condition allowlists"
+            )
         return {
             "status": "skipped_inapplicable",
-            "reason": (
-                f"all {n_inapplicable} condition(s) outside unit {unit_number}'s "
-                "energy caps"
-            ),
+            "reason": reason,
         }
 
     try:

@@ -1,0 +1,53 @@
+# MPC centre configuration — maps Varian TDS shares on /mnt/va_transfer_ro to
+# QATrack+ units for the QCPump MPC pump integration.
+#
+# Consumed by `manage.py setup_mpc_tests`. Serial numbers MUST match the SN
+# embedded in the MPC results filenames (NDS-WKS-SN<serial>-...), because the
+# QCPump MPC pump routes records to units via units_unit.serial_number.
+#
+# mode:
+#   recurring - scanned on the recurring QCPump schedule (active machines)
+#   oneshot   - scanned once for historical backfill only (decommissioned)
+#
+# LA512 (H191182, decommissioned) has no TDS share; its history exists only as
+# xlsx exports in "01 Physics Clinical QA/05 LA5/MPC" and is imported via the
+# xlsx->CSV converter, which writes TDS-style results under a virtual share
+# root. Add it here (share_root override below) once the converter output lands.
+#
+# Thresholds are read from each machine's own Results.csv files at setup time
+# (warn = warn_fraction * threshold, action = threshold); audited 2026-10-30 as
+# identical across all machines (Varian defaults).
+
+share_root: /mnt/va_transfer_ro
+warn_fraction: 0.75
+frequency: Daily
+
+machines:
+  CST:
+    unit_name: "Coast: 2361"
+    serial: "2361"
+    mode: recurring
+  LA2:
+    unit_name: "LA224"
+    serial: "6406"
+    mode: recurring
+  LA3:
+    unit_name: "LA317: 2972"
+    serial: "2972"
+    mode: recurring
+  LA4:
+    unit_name: "LA414: 1733"
+    serial: "1733"
+    mode: oneshot
+  LA5:
+    unit_name: "LA524"
+    serial: "6713"
+    mode: recurring
+  OBK:
+    unit_name: "Outback: 2362"
+    serial: "2362"
+    mode: recurring
+  RFT:
+    unit_name: "RFT26 - H197686"
+    serial: "7686"
+    mode: recurring
