@@ -90,6 +90,33 @@ class TestResolveRtDailyUtc(TestCase):
         assert daily_bundle.resolve_rt_daily_utc(unit) is None
 
 
+class TestResolveMpcUtcs(TestCase):
+    def test_resolves_only_mpc_utcs(self):
+        unit = _linac("LA524")
+        mpc1 = _utc(unit, "MPC: Beam Checks")
+        mpc2 = _utc(unit, "MPC: Enhanced Couch Checks")
+        _utc(unit, "Daily Constancy Check")  # not MPC
+        resolved = list(daily_bundle.resolve_mpc_utcs(unit))
+        assert [u.pk for u in resolved] == sorted([mpc1.pk, mpc2.pk])
+
+    def test_excludes_inactive_mpc_utc(self):
+        unit = _linac("LA224")
+        utc = _utc(unit, "MPC: Geometry Checks")
+        utc.active = False
+        utc.save(update_fields=["active"])
+        assert list(daily_bundle.resolve_mpc_utcs(unit)) == []
+
+    def test_excludes_other_units_mpc(self):
+        unit_a = _linac("LA_o2")
+        unit_b = _linac("LA_o3")
+        _utc(unit_b, "MPC: Beam Checks")
+        assert list(daily_bundle.resolve_mpc_utcs(unit_a)) == []
+
+    def test_none_when_absent(self):
+        unit = _linac("LA999")
+        assert list(daily_bundle.resolve_mpc_utcs(unit)) == []
+
+
 class TestRenderDailyBundle(TestCase):
     def setUp(self):
         self.unit = _linac("LA317")
@@ -107,9 +134,23 @@ class TestRenderDailyBundle(TestCase):
             unit_test_collection=self.rt, work_completed=self.now
         )
 
-    def test_bundle_renders_constancy_only(self):
+    def test_bundle_renders_constancy_only_unit(self):
+        # a unit with no MPC UTCs yet renders constancy-only without error
         pdf_bytes = daily_bundle.render_daily_bundle_pdf(self.unit, self.window)
         assert pdf_bytes[:4] == b"%PDF"
+
+    def test_bundle_includes_mpc_excludes_rt(self):
+        mpc = _utc(self.unit, "MPC: Beam Checks")
+        utils.create_test_list_instance(
+            unit_test_collection=mpc, work_completed=self.now
+        )
+        with mock.patch.object(daily_bundle, "TestListInstanceDetailsReport") as rep:
+            rep.return_value.to_pdf.return_value = b"%PDF-fake"
+            daily_bundle.render_daily_bundle_pdf(self.unit, self.window)
+        opts = rep.call_args.kwargs["report_opts"]
+        assert opts["unit_test_collection"] == [self.constancy.pk, mpc.pk]
+        # the RT list ("Daily QA (RTs)") stays excluded
+        assert self.rt.pk not in opts["unit_test_collection"]
 
     def test_bundle_raises_when_no_constancy(self):
         empty_unit = _linac("LA_empty")
@@ -133,10 +174,15 @@ class TestGenerateDailyBundles(TestCase):
         utils.create_test_list_instance(
             unit_test_collection=self.rt, work_completed=self.now
         )
+        self.mpc = _utc(self.unit, "MPC: Beam Checks")
+        utils.create_test_list_instance(
+            unit_test_collection=self.mpc, work_completed=self.now
+        )
 
     def test_generate_daily_bundles_zip_layout(self):
         zip_path, summary = daily_bundle.generate_daily_bundles(*self.window)
         assert summary["count"] == 1
+        assert summary["rendered"][0]["mpc"] == [self.mpc.name]
         with zipfile.ZipFile(zip_path) as zf:
             names = zf.namelist()
             assert len(names) == 1

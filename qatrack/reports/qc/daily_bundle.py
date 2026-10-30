@@ -1,13 +1,18 @@
-"""Per-linac Daily QA bundle report (design D4).
+"""Per-linac Daily QA bundle report (design D4, MPC revision).
 
-For each linac, bundle two UnitTestCollections' TestListInstances for the window
-into one PDF:
+For each linac, bundle the following UnitTestCollections' TestListInstances for
+the window into one PDF:
 
   * the unit's *current* Daily Constancy Check UTC (resolved by most-recent
     ``work_completed``, overridable via ``daily_constancy_override.yaml``)
-  * the unit's "Daily QA (RTs)" UTC (which contains the MPC test)
+  * the unit's active MPC UTCs (QCPump-imported Machine Performance Check
+    suites, e.g. "MPC: Beam Checks", "MPC: Enhanced Couch Checks")
 
-Both reuse :class:`TestListInstanceDetailsReport` with chart links enabled.
+Both sources are passed to a single :class:`TestListInstanceDetailsReport`
+render (``unit_test_collection: [constancy, *mpc]``), which interleaves all
+TLIs chronologically and sections them per test list, with chart links
+enabled. This replaces the earlier constancy-only scoping in which the MPC
+section was deferred (see the ``mpc-daily-qa-integration`` change).
 """
 
 import logging
@@ -88,13 +93,23 @@ def resolve_current_daily_constancy_utc(unit):
     )
 
 
-def resolve_rt_daily_utc(unit):
-    """Return the unit's "Daily QA (RTs)" UTC (contains MPC), or ``None``.
+def resolve_mpc_utcs(unit):
+    """Return the unit's active MPC UTCs, oldest-pk first, as a queryset.
 
-    Reserved for a future revision of the daily bundle that re-adds the RT/MPC
-    section. Not used by :func:`render_daily_bundle_pdf` at present (per the
-    "physics constancy only" scoping decision — see the
-    ``daily-qa-bundle-report`` spec).
+    MPC UTCs are the QCPump-created assignments whose name equals their test
+    list name ("MPC: Beam Checks", "MPC: Enhanced Couch Checks", ...), so a
+    name prefix is the same resolution style the constancy resolver uses.
+    """
+    return models.UnitTestCollection.objects.filter(
+        unit=unit, active=True, name__istartswith="MPC: "
+    ).order_by("pk")
+
+
+def resolve_rt_daily_utc(unit):
+    """Return the unit's "Daily QA (RTs)" UTC, or ``None``.
+
+    Historical helper from the original design D4; the RT list is distinct
+    from the QCPump MPC suites and remains excluded from the bundle.
     """
     return models.UnitTestCollection.objects.filter(
         unit=unit, active=True, name__icontains="Daily QA (RTs)"
@@ -104,28 +119,31 @@ def resolve_rt_daily_utc(unit):
 def resolve_daily_pair(unit):
     """Return ``(constancy_utc, rt_utc)`` for ``unit``; either may be ``None``.
 
-    The RT UTC is resolved for completeness/future use; the current render path
-    only consumes the constancy UTC.
+    Historical helper (design D4); the render path resolves the constancy UTC
+    and the MPC UTCs independently.
     """
     return resolve_current_daily_constancy_utc(unit), resolve_rt_daily_utc(unit)
 
 
 def render_daily_bundle_pdf(unit, window, include_chart_links=True):
-    """Render one PDF (bytes) of the unit's Daily Constancy physics tests.
+    """Render one PDF (bytes) of the unit's Daily Constancy + MPC tests.
 
     Scoped to the unit's *current* Daily Constancy UTC (output, field
-    width/penumbra, flatness, symmetry, energy factor, center) for the window,
-    with chart links enabled. The RT/MPC daily list is intentionally excluded
-    at this stage (only physics constancy tests are wanted); see the
-    ``daily-qa-bundle-report`` spec.
+    width/penumbra, flatness, symmetry, energy factor, center) plus all active
+    MPC UTCs for the window, with chart links enabled. The constancy and MPC
+    TLIs are interleaved chronologically by the shared
+    :class:`TestListInstanceDetailsReport` render; a unit with no MPC UTCs
+    (yet) simply renders constancy-only.
     """
     constancy = resolve_current_daily_constancy_utc(unit)
     if constancy is None:
         raise ValueError("No Daily Constancy UTC found for unit %s" % unit.name)
 
+    mpc_utcs = list(resolve_mpc_utcs(unit))
+
     window_start, window_end = window
     report_opts = {
-        "unit_test_collection": [constancy.pk],
+        "unit_test_collection": [constancy.pk] + [utc.pk for utc in mpc_utcs],
         "work_completed": _work_completed_range(window_start, window_end),
     }
     base_opts = _report_base_opts(window_start, window_end, include_chart_links)
@@ -137,12 +155,12 @@ def render_daily_bundle_pdf(unit, window, include_chart_links=True):
 
 
 def generate_daily_bundles(window_start, window_end, out_zip_path=None):
-    """Render one daily-constancy PDF per active linac and zip them together.
+    """Render one constancy+MPC PDF per active linac and zip them together.
 
     Only linacs that resolve to a current Daily Constancy UTC are rendered;
-    others are skipped. Returns a ``(zip_path, summary)`` tuple. ``summary`` has
-    ``label``, ``zip_path``, ``zip_name``, ``count``, ``rendered`` and
-    ``skipped``.
+    others are skipped. MPC UTCs are included when present. Returns a
+    ``(zip_path, summary)`` tuple. ``summary`` has ``label``, ``zip_path``,
+    ``zip_name``, ``count``, ``rendered`` and ``skipped``.
     """
     label = window_start.strftime("%Y-%m")
     units = active_linac_units()
@@ -156,6 +174,7 @@ def generate_daily_bundles(window_start, window_end, out_zip_path=None):
         if constancy is None:
             skipped.append({"unit": unit.name, "reason": "no Daily Constancy UTC"})
             continue
+        mpc_names = list(resolve_mpc_utcs(unit).values_list("name", flat=True))
         try:
             pdf_bytes = render_daily_bundle_pdf(unit, (window_start, window_end))
         except Exception as e:  # noqa: BLE001
@@ -166,7 +185,12 @@ def generate_daily_bundles(window_start, window_end, out_zip_path=None):
         arcname = "%s_daily_qa_%s.pdf" % (slugify(unit.name), label)
         pdfs[arcname] = pdf_bytes
         rendered.append(
-            {"unit": unit.name, "arcname": arcname, "constancy": constancy.name}
+            {
+                "unit": unit.name,
+                "arcname": arcname,
+                "constancy": constancy.name,
+                "mpc": mpc_names,
+            }
         )
 
     zip_name = "daily_qa_report_%s.zip" % label
