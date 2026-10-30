@@ -39,6 +39,14 @@ machines:
     unit_name: "LA414: 1733"
     serial: "1733"
     mode: oneshot
+  # LA512 has no TDS share: run the xlsx->CSV converter first
+  # (~/mpc_audit/convert_mpc_xlsx.py), which writes TDS-style Results.csv
+  # trees under root_override; then setup_mpc_tests picks it up like a share.
+  LA512:
+    unit_name: "LA512: 1182"
+    serial: "1182"
+    mode: archive
+    root_override: "/home/bchcphysics/mpc_archive_csv"
   LA5:
     unit_name: "LA524"
     serial: "6713"

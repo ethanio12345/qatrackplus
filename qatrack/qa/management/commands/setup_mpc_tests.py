@@ -511,8 +511,11 @@ class Command(BaseCommand):
         # Scan shares (filename inventory + latest Results.csv per beam).
         scans = {}
         for share in machines:
+            # Per-machine root override (e.g. LA512's converter-built archive
+            # lives on local disk rather than under share_root).
+            share_root = machines[share].get("root_override", root)
             self.stdout.write(f"Scanning {share} ...")
-            inventory, n_unparsable = self._scan_machine(share, root)
+            inventory, n_unparsable = self._scan_machine(share, share_root)
             if n_unparsable:
                 self.stderr.write(
                     self.style.WARNING(
