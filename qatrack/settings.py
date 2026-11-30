@@ -9,6 +9,11 @@ import datetime
 import os
 import sys
 
+# Vendor directory for packages not in the production venv (e.g. pymssql).
+_VENDOR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor")
+if os.path.isdir(_VENDOR) and _VENDOR not in sys.path:
+    sys.path.insert(0, _VENDOR)
+
 import matplotlib
 
 matplotlib.use("Agg")

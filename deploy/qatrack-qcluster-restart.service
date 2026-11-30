@@ -1,0 +1,8 @@
+[Unit]
+Description=Restart QATrack+ django-q cluster to bound memory growth
+After=qatrack-qcluster.service
+
+[Service]
+Type=oneshot
+# try-restart: no-op if the cluster is already stopped
+ExecStart=/usr/bin/systemctl try-restart qatrack-qcluster.service
