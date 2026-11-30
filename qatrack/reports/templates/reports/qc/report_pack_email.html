@@ -1,0 +1,39 @@
+{% extends "email/base.html" %}
+{% load i18n %}
+{% block title %}QATrack+ {{ title }}: {{ label }}{% endblock %}
+{% block preheader %}QATrack+ {{ title }}: {{ label }}{% endblock %}
+
+{% block content %}
+<p>{{ title }} for {{ label }}.</p>
+
+{% if headline %}<p><strong>{{ headline }}</strong></p>{% endif %}
+
+{% if attached %}
+  <p>{% trans "The report pack is attached as" %} <strong>{{ zip_name }}</strong>.</p>
+{% else %}
+  <p style="color: #a00;">
+    {% blocktrans with name=zip_name %}WARNING: the report pack ({{ name }}) is too large to attach and is available on-site only.{% endblocktrans %}
+  </p>
+  <p>{% trans "On-site path:" %} <code>{{ zip_path }}</code></p>
+{% endif %}
+
+{% if rows %}
+<table style="width:100%; border-collapse: collapse;" border="1" cellpadding="4">
+  <tr><th>{% trans "Unit" %}</th><th>{% trans "Suite" %}</th><th>{% trans "Detail" %}</th></tr>
+  {% for r in rows %}
+    <tr>
+      <td>{{ r.0 }}</td>
+      <td>{{ r.1 }}</td>
+      <td>{{ r.2 }}</td>
+    </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+{% if skipped %}
+  <p>{% blocktrans count skipped|length asvar nsk %}{{ nsk }} unit skipped:{% endblocktrans %}</p>
+  <ul>
+    {% for s in skipped %}<li>{{ s.unit }} :: {{ s.utc }} ({{ s.reason }})</li>{% endfor %}
+  </ul>
+{% endif %}
+{% endblock %}

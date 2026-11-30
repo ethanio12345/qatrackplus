@@ -1,0 +1,9 @@
+{{ title }} for {{ label }}.
+{% if headline %}{{ headline }}{% endif %}
+{% if attached %}The report pack is attached as {{ zip_name }}.{% else %}WARNING: the report pack ({{ zip_name }}) is too large to attach and is available on-site only.
+On-site path: {{ zip_path }}{% endif %}
+
+{% for r in rows %}  - {{ r.0 }} :: {{ r.1 }} ({{ r.2 }})
+{% endfor %}
+{% for s in skipped %}  SKIPPED {{ s.unit }} :: {{ s.utc }} ({{ s.reason }})
+{% endfor %}

@@ -13,7 +13,7 @@ from qatrack.qatrack_core.tasks import (
 from qatrack.reports.models import ReportSchedule
 from qatrack.reports.reports import CONTENT_TYPES
 
-logger = logging.getLogger('django-q2')
+logger = logging.getLogger("django-q2")
 
 
 @qatrack_task_wrapper
@@ -21,7 +21,11 @@ def run_reports():
     """Should run every 15 minutes at HH:07:30, HH:22:30, HH:37:30, HH:52:30"""
 
     run_periodic_scheduler(
-        ReportSchedule, "run_reports", schedule_report, time_field="time", recurrence_field="schedule"
+        ReportSchedule,
+        "run_reports",
+        schedule_report,
+        time_field="time",
+        recurrence_field="schedule",
     )
 
 
@@ -51,10 +55,15 @@ def send_report(schedule_id, task_name=""):
     if s:
         recipients = s.recipients()
         if not recipients:
-            logger.info("Send of ReportSchedule %s requested, but no recipients" % schedule_id)
+            logger.info(
+                "Send of ReportSchedule %s requested, but no recipients" % schedule_id
+            )
             return
     else:
-        logger.info("Send of ReportSchedule %s requested, but no such ReportSchedule exists" % schedule_id)
+        logger.info(
+            "Send of ReportSchedule %s requested, but no such ReportSchedule exists"
+            % schedule_id
+        )
         return
 
     fname, attach = s.report.render(user=s.created_by)
@@ -63,22 +72,25 @@ def send_report(schedule_id, task_name=""):
         send_email_to_users(
             recipients,
             "reports/email.html",
-            context={
-                'report': s.report,
-                "report_schedule": s
-            },
+            context={"report": s.report, "report_schedule": s},
             subject_template="reports/email_subject.txt",
             text_template="reports/email.txt",
             attachments=[(fname, attach, CONTENT_TYPES[s.report.report_format])],
         )
-        logger.info("Sent ReportSchedule %s (report %s) at %s" % (schedule_id, s.report_id, timezone.now()))
+        logger.info(
+            "Sent ReportSchedule %s (report %s) at %s"
+            % (schedule_id, s.report_id, timezone.now())
+        )
         try:
             Schedule.objects.get(name=task_name).delete()
         except:  # noqa: E722  # pragma: nocover
-            logger.exception("Unable to delete Schedule.name = %s after successful send" % task_name)
+            logger.exception(
+                "Unable to delete Schedule.name = %s after successful send" % task_name
+            )
     except:  # noqa: E722  # pragma: nocover
         logger.exception(
-            "Error sending email for ReportSchedule %s (report %s) at %s." % (schedule_id, s.report_id, timezone.now())
+            "Error sending email for ReportSchedule %s (report %s) at %s."
+            % (schedule_id, s.report_id, timezone.now())
         )
         fail_silently = getattr(settings, "EMAIL_FAIL_SILENTLY", True)
         if not fail_silently:
@@ -170,3 +182,61 @@ def run_daily_qa_bundle(META=None, window="lastmonth", email_group=None, out_dir
     resolve_window(window)
     args = _delivery_args(window, email_group, out_dir)
     return _run_detached("daily_qa_bundle", args, "daily_qa_bundle.log")
+
+
+def run_trend_linac_qa(
+    META=None,
+    cadence="daily",
+    lookback_days=None,
+    email_group=None,
+    out_dir=None,
+    units=None,
+):
+    """django-q entry point for the trend reports (daily/periodic tiers).
+
+    Spawns ``manage.py trend_linac_qa`` as a detached process. Accepts either a
+    single ``META`` dict (``cadence``, ``lookback_days``, ``email_group``,
+    ``out_dir``, ``units``) or explicit keyword args for django-q scheduling.
+    Returns immediately with the spawn status.
+    """
+    if isinstance(META, dict):
+        cadence = META.get("cadence", cadence)
+        lookback_days = META.get("lookback_days", lookback_days)
+        email_group = META.get("email_group", email_group)
+        out_dir = META.get("out_dir", out_dir)
+        units = META.get("units", units)
+
+    if cadence not in ("daily", "periodic", "both"):
+        raise ValueError(
+            "Invalid cadence %r. Use 'daily', 'periodic', or 'both'." % cadence
+        )
+
+    args = ["--cadence", str(cadence)]
+    if lookback_days is not None:
+        args += ["--lookback-days", str(int(lookback_days))]
+    if email_group:
+        args += ["--email", str(email_group)]
+    if out_dir:
+        args += ["--out-dir", str(out_dir)]
+    if units:
+        args += ["--units", str(units)]
+    return _run_detached("trend_linac_qa", args, "trend_linac_qa.log")
+
+
+def run_qa_compliance_report(META=None, email_group=None, out_dir=None):
+    """django-q entry point for the QA compliance report.
+
+    Spawns ``manage.py qa_compliance_report`` as a detached process. The report
+    renders in seconds, but detaching keeps every scheduled report command on
+    the same resilient pattern (a slow DB moment cannot kill the qcluster task).
+    """
+    if isinstance(META, dict):
+        email_group = META.get("email_group", email_group)
+        out_dir = META.get("out_dir", out_dir)
+
+    args = []
+    if email_group:
+        args += ["--email", str(email_group)]
+    if out_dir:
+        args += ["--out-dir", str(out_dir)]
+    return _run_detached("qa_compliance_report", args, "qa_compliance_report.log")

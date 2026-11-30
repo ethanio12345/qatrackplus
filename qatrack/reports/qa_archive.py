@@ -273,3 +273,68 @@ def email_archive(zip_path, recipients, summary, max_attach_mb=DEFAULT_MAX_ATTAC
         attachments=attachments,
     )
     return attach
+
+
+def email_report_pack(
+    zip_path,
+    recipients,
+    summary,
+    title="QATrack+ Report",
+    headline="",
+    max_attach_mb=DEFAULT_MAX_ATTACH_MB,
+):
+    """Email a generic report-pack zip (trend/compliance suites) with a size guard.
+
+    Normalises the ``summary["rendered"]`` rows (which differ per suite) into
+    ``(unit, suite, detail)`` display rows for the shared template. Returns
+    ``True`` if the zip was attached.
+    """
+    if not recipients:
+        logger.warning("email_report_pack called with no recipients; skipping send.")
+        return False
+
+    zip_size = os.path.getsize(zip_path)
+    max_bytes = max_attach_mb * 1024 * 1024
+    attach = zip_size <= max_bytes
+
+    rows = []
+    for r in summary.get("rendered", []):
+        detail = r.get("utc") or r.get("arcname", "")
+        extra = ""
+        if "n_tests" in r:
+            extra = "%d tests, %d action, %d warn" % (
+                r.get("n_tests", 0),
+                r.get("n_action", 0),
+                r.get("n_warn", 0),
+            )
+        rows.append((r.get("unit", ""), detail, extra))
+
+    context = {
+        "title": title,
+        "headline": headline,
+        "rows": rows,
+        "summary": summary,
+        "zip_path": zip_path,
+        "zip_name": summary.get("zip_name", os.path.basename(zip_path)),
+        "label": summary.get("label"),
+        "count": summary.get("count", 0),
+        "skipped": summary.get("skipped", []),
+        "attached": attach,
+        "too_large": not attach,
+        "max_attach_mb": max_attach_mb,
+    }
+
+    attachments = []
+    if attach:
+        with open(zip_path, "rb") as f:
+            attachments.append((context["zip_name"], f.read(), "application/zip"))
+
+    send_email_to_users(
+        recipients,
+        "reports/qc/report_pack_email.html",
+        context=context,
+        subject_template="reports/qc/report_pack_email_subject.txt",
+        text_template="reports/qc/report_pack_email.txt",
+        attachments=attachments,
+    )
+    return attach
