@@ -353,8 +353,12 @@ class Command(BaseCommand):
 
         for (check_type, template, beam_label), cands in sorted(candidates.items()):
             # newest first; use the first candidate whose CSV is readable and
-            # non-empty (aborted runs leave folders without Results.csv)
-            for _, csv_path in sorted(cands, reverse=True)[:3]:
+            # non-empty (aborted runs leave folders without Results.csv).
+            # Decommissioned machines can have long tails of empty husk dirs
+            # (LA414: 10 consecutive Enhanced Couch husks 2025-09..2026-07), so
+            # try deep enough to reach the last real data instead of dropping
+            # the family/beam entirely.
+            for _, csv_path in sorted(cands, reverse=True)[:50]:
                 thresholds = {}
                 try:
                     for metric, threshold in _read_results_csv(csv_path):
