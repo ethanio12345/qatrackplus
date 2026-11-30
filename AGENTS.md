@@ -250,12 +250,33 @@ Periodic PDF record-keeping for linac QA (see `openspec/changes/linac-qa-report-
 | What | Where |
 |------|-------|
 | UTC selection rule | `qatrack/reports/qa_selection.py` (`select_archive_utcs`, `previous_month_window`, `LINAC_UNIT_TYPE_NAMES`) |
-| Archive (per-UTC PDF → zip → email) | `qatrack/reports/qa_archive.py` (`generate_archive`, `render_utc_pdf`, `email_archive`, `copy_to_mirror`) |
+| Archive (per-UTC PDF → zip → email) | `qatrack/reports/qa_archive.py` (`generate_archive`, `render_utc_pdf`, `email_archive`, `copy_to_mirror`, `email_report_pack`) |
 | Daily QA bundle (constancy physics tests) | `qatrack/reports/qc/daily_bundle.py` (`generate_daily_bundles`, `resolve_current_daily_constancy_utc`) |
+| Trend/compliance scope (Ethos excluded) | `qatrack/reports/qc/scope.py` |
+| Trend/SPC engine (LJ charts, z-flags, CUSUM, drift) | `qatrack/reports/qc/trend_engine.py` |
+| Trend reports (daily + periodic tiers) | `qatrack/reports/qc/trend_reports.py` (`generate_trend_reports`) |
+| Compliance report (overdue/backlog/instruments/MPPG 8.b) | `qatrack/reports/qc/compliance.py` (`generate_compliance_report`) |
 | Chart-link helper + templatetag | `qatrack/reports/chart_links.py`, `qatrack/reports/templatetags/chart_links.py` |
-| Management commands | `archive_linac_qa` (render/email/dry-run), `daily_qa_bundle` (render/email/dry-run), `setup_qa_report_schedules` (register django-q Schedules) |
-| django-q entry points | `qatrack/reports/tasks.py` (`run_linac_qa_archive`, `run_daily_qa_bundle`) |
+| Management commands | `archive_linac_qa`, `daily_qa_bundle`, `trend_linac_qa`, `qa_compliance_report`, `setup_qa_report_schedules` |
+| django-q entry points | `qatrack/reports/tasks.py` (`run_linac_qa_archive`, `run_daily_qa_bundle`, `run_trend_linac_qa`, `run_qa_compliance_report`) |
 | Daily-constancy UTC override | `qatrack/reports/daily_constancy_override.yaml` (optional, `{unit_name: utc_pk}`) |
+
+### Trend & compliance workflow (added 2026-10)
+
+```bash
+uv run python manage.py trend_linac_qa --cadence daily --dry-run          # preview units
+uv run python manage.py trend_linac_qa --cadence daily --units "LA524"    # one unit
+uv run python manage.py trend_linac_qa --cadence periodic                 # monthly roll-ups
+uv run python manage.py qa_compliance_report --dry-run                    # section row counts
+uv run python manage.py qa_compliance_report                              # full PDF + CSVs
+```
+
+Scope: Ethos (`LA317` / `5.Tmt.ET*`) excluded everywhere (see
+`qatrack/reports/qc/scope.py`). Daily tier skips units with no data in 90
+days. SPC uses baseline mean/σ + z-flags + CUSUM + drift; tolerances always
+come from the configured QATrack+ `Tolerance` objects (MPPG 8.b is the framing
+reference, not a hardcoded source). Tests:
+`qatrack/reports/tests/test_trend_compliance.py`.
 
 ### Operational workflow
 
