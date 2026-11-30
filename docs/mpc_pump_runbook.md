@@ -23,6 +23,18 @@ modes, backfills, and the LA512 archive converter.
 - **Tolerances** were derived per machine from each machine's own `Results.csv`
   `Threshold` column (action = threshold, warn = 75 %) by `setup_mpc_tests`.
   Audited uniform across machines (0 deviations).
+- **Pass/fail semantics**: MPC metrics are changes relative to the machine's
+  own baseline, so every MPC UTI carries a shared zero Reference
+  ("MPC baseline (0)"). `TestInstance.calculate_pass_fail` needs reference AND
+  tolerance — without the reference every row evaluated as `no_tol` and the
+  thresholds were never applied (fixed 2026-11-30; ~292k historical rows
+  recomputed: 285k ok, 13k action, 5.5k tolerance).
+- **Review flow**: ok / tolerance / not_done auto-approve (Default
+  AutoReviewRuleSet). **Action-level results stay Unreviewed** for physics —
+  that is the intended daily workflow signal. Historical action rows imported
+  before the reference fix remain Approved (visible via pass_fail color).
+  Note the pump's "include comment" config stays OFF — comments block
+  auto-review by design.
 - **Lists** (one per template family): `MPC: Beam Checks`, `MPC: Geometry
   Checks`, `MPC: Enhanced Couch Checks`, `MPC: Enhanced MLC Checks`,
   `MPC: Collimation Devices Checks`, `MPC: Beam and Geometry Checks` (pre-2018

@@ -40,9 +40,11 @@ from django.db import transaction
 
 from qatrack.myqa_import import _get_or_create_tolerance
 from qatrack.qa.models import (
+    NUMERICAL,
     AutoReviewRuleSet,
     Category,
     Frequency,
+    Reference,
     Test,
     TestList,
     TestListMembership,
@@ -274,6 +276,27 @@ def _default_autoreview_ruleset():
     the Default set for passing TLIs to auto-approve.
     """
     return AutoReviewRuleSet.objects.filter(is_default=True).first()
+
+
+def _mpc_baseline_reference(internal_user):
+    """The shared zero Reference for MPC metrics.
+
+    MPC reports values as *changes relative to the machine's own baseline*
+    (output change %, center shifts mm, ...), so ``reference = 0`` is the
+    correct comparison for every metric. Without a reference,
+    ``TestInstance.calculate_pass_fail()`` returns ``no_tol`` and the machine
+    thresholds attached to each UTI are never evaluated.
+    """
+    ref, created = Reference.objects.get_or_create(
+        name="MPC baseline (0)",
+        type=NUMERICAL,
+        defaults={
+            "value": 0.0,
+            "created_by": internal_user,
+            "modified_by": internal_user,
+        },
+    )
+    return ref
 
 
 class Command(BaseCommand):
@@ -600,6 +623,7 @@ class Command(BaseCommand):
         groups = Group.objects.all()
         counts: dict = {}
         created_lists: list[str] = []
+        ref = _mpc_baseline_reference(internal_user)
 
         with transaction.atomic():
             # Serial numbers first — uploads route by serial from now on.
@@ -664,13 +688,20 @@ class Command(BaseCommand):
                             uti, created = UnitTestInfo.objects.get_or_create(
                                 unit=unit,
                                 test=test,
-                                defaults={"tolerance": tol, "active": True},
+                                defaults={
+                                    "tolerance": tol,
+                                    "reference": ref,
+                                    "active": True,
+                                },
                             )
                             if created:
                                 counts["utis"] = counts.get("utis", 0) + 1
-                            elif uti.tolerance_id != (tol.pk if tol else None):
+                            elif uti.tolerance_id != (
+                                tol.pk if tol else None
+                            ) or uti.reference_id != (ref.pk if ref else None):
                                 uti.tolerance = tol
-                                uti.save(update_fields=["tolerance"])
+                                uti.reference = ref
+                                uti.save(update_fields=["tolerance", "reference"])
 
                     utc, utc_created = UnitTestCollection.objects.get_or_create(
                         unit=unit,
