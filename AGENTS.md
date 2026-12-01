@@ -347,3 +347,15 @@ Requires the `croniter` dependency for cron schedules.
   clear -> setup -> import -> deploy workflow.
 - **Restart script**: `bash restart_qcluster.sh` — kills all stale qcluster
   processes and restarts the systemd service cleanly.
+
+### Output mirroring
+
+All produced artifacts (PDFs, report zips, query CSVs, operational logs) are
+mirrored to the physics data drive so physicists can retrieve them without
+logging into the server: `pdf/` →
+`/mnt/oncology_d/Physics Data/4. Software/QATrackPlus/Reports/pdf/` and
+`~/qcpump-runner/*.log` → `.../Reports/logs/`, alongside `.../Backups/`.
+Mechanism: report packages also copy at write time (`copy_to_mirror`), and
+`mirror_artifacts.sh` (cron daily 04:00, after backup.sh) rsyncs `pdf/` as a
+catch-all — drop any query/export output into `pdf/` and it reaches the drive
+within a day. Best-effort; non-fatal when the drive is unmounted.
