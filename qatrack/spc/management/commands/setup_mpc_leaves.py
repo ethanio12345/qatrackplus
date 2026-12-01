@@ -23,6 +23,7 @@ from qatrack.myqa_import import _get_or_create_tolerance
 from qatrack.qa.management.commands.setup_mpc_tests import (
     ContentType_id_testlist,
     _default_category,
+    _mpc_baseline_reference,
     _pretty_metric,
     mpc_slugify,
     parse_mpc_dirname,
@@ -187,6 +188,7 @@ class Command(BaseCommand):
             )
         ruleset = AutoReviewRuleSet.objects.filter(is_default=True).first()
         category = _default_category()
+        ref = _mpc_baseline_reference(internal_user)
 
         with transaction.atomic():
             tl, tl_created = TestList.objects.get_or_create(
@@ -267,10 +269,20 @@ class Command(BaseCommand):
                         if threshold
                         else None
                     )
-                    uti, _ = UnitTestInfo.objects.get_or_create(unit=unit, test=test)
-                    if tol is not None and uti.tolerance_id != tol.pk:
+                    uti, _ = UnitTestInfo.objects.get_or_create(
+                        unit=unit,
+                        test=test,
+                        defaults={"tolerance": tol, "reference": ref, "active": True},
+                    )
+                    # Mirrors setup_mpc_tests: keep tolerance AND the shared
+                    # zero reference attached (without the reference every
+                    # row evaluates no_tol and thresholds never apply).
+                    if uti.tolerance_id != (
+                        tol.pk if tol else None
+                    ) or uti.reference_id != (ref.pk if ref else None):
                         uti.tolerance = tol
-                        uti.save(update_fields=["tolerance"])
+                        uti.reference = ref
+                        uti.save(update_fields=["tolerance", "reference"])
 
         # No-leak spot check (spec: new lists must not alter existing reports)
         start, end = previous_month_window()

@@ -102,7 +102,10 @@ Lists are per template family and shared across units — other units' beams
 autoskip (`not_done → Approved`), and every MPC test carries the Default
 AutoReviewRuleSet so passing TLIs auto-review. Full operations, failure modes,
 backfill and LA512 xlsx-archive converter procedures:
-[`docs/mpc_pump_runbook.md`](docs/mpc_pump_runbook.md).
+[`docs/mpc_pump_runbook.md`](docs/mpc_pump_runbook.md). A leaf-only subclass
+(`LeafOnlyMPCPump`, SPC engine) additionally feeds individual MLC leaf rows to
+`MPC Leaf Checks: Collimation Devices` — see the runbook's "Leaf-only pump"
+section (that list is invisible to every report selection rule by design).
 
 ### Operational workflow
 

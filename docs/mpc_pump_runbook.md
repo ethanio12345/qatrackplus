@@ -47,6 +47,45 @@ modes, backfills, and the LA512 archive converter.
 - **kV filter checks are DXR-only** — not part of the linac MPC flow; scoped via
   `condition_unit_allowlists` in `myqa_centre_config.yaml` for the myQA side.
 
+## Leaf-only pump (SPC engine, added 2026-12-01)
+
+The SPC engine ingests individual MLC leaf rows (480 per Collimation Devices
+session) via a subclass of the stock pump:
+
+- **Runner**: `~/qcpump-runner/leaf_pump.py` defines `LeafOnlyMPCPump`
+  (NOT in git — this section is the re-apply source; see also
+  `run_mpc_pump.py.bak-*` siblings for the runner backup convention):
+  - `include_test` inverted — admits ONLY rows matching the upstream
+    `EXCLUDED_TESTS` leaf prefixes;
+  - `fetch_records` keeps only "Collimation Devices" template groups;
+  - `id_for_record` appends `/leaves` (dedup key cannot collide with the
+    aggregate pump's TLIs for the same session);
+  - `test_list_for_record` is fixed to `MPC Leaf Checks: Collimation Devices`;
+  - `_generate_payload` drops NULL-valued rows and skips records with no
+    surviving value (upstream has no empty-payload guard).
+- **Runner wiring**: `run_mpc_pump.py` maps config `type` → class
+  (`PUMP_CLASSES`); `"type": "LeafOnlyMPCPump"` selects the subclass.
+- **Configs**: `MPC_LEAF_{CST,LA2,LA3,LA5,OBK,RFT}` (copied from the `MPC_*`
+  aggregates; history days = 2). Leaf UTCs exist only for recurring+research
+  machines — LA4/LA512 are decommissioned and deliberately have none.
+- **QATrack+ side**: created by `manage.py setup_mpc_leaves` (idempotent,
+  `--apply`). List `MPC Leaf Checks: Collimation Devices` — the name
+  deliberately does NOT start with `MPC: ` so the daily bundle resolver
+  (`name__istartswith="MPC: "`), archive, compliance, trend and periodic
+  selection rules never see it (regression-tested in
+  `qatrack/spc/tests/test_no_leak.py`). UTCs: frequency "Other",
+  `auto_schedule=False`. 480 tests × 6 units of UTIs with per-machine
+  Threshold tolerances (warn = 75 %) and the shared zero "MPC baseline (0)"
+  Reference — without the reference every leaf row evaluates `no_tol`
+  (same trap as the 2026-11-30 aggregate fix).
+- **Verification** (2026-12-01): `--pumps MPC_LEAF_LA5 --history-days 60`
+  uploaded the 2026-10-16 session as 1 TLI / 480 valued TIs, user_key
+  `.../Collimation Devices Checks/leaves`; aggregates unchanged; second run a
+  dedup no-op; first full 15-min cycle ran all 6 leaf pumps clean.
+- **Leaf backfill**: same as aggregate backfill but with the leaf pump names:
+  `run_mpc_pump.py --pumps MPC_LEAF_CST,MPC_LEAF_LA2,... --history-days 4000`
+  (≈444 Collimation Devices sessions since 2023; ~213k leaf TIs).
+
 ## Daily operation
 
 - User systemd timer `qcpump-mpc.timer` (OnCalendar `*:0/15`) →
