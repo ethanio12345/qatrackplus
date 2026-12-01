@@ -1,0 +1,114 @@
+# Declarative SPC scope (change spc-engine, design D2/D3).
+#
+# Matched against Test objects reachable from UnitTestCollections whose test
+# list name starts with the area's list_prefix. Only numeric tests
+# (Test.type == "simple") are ever tracked; string/boolean/upload tests are
+# excluded by the resolver regardless of patterns. HDR and other unlisted
+# suites are excluded because resolution is allowlist-based.
+#
+# Matcher fields override the area defaults:
+#   forecast_eligible / forecast_levels (fractions) / fleet_eligible /
+#   plausibility {min, max} (physical range; Hampel window/k come from defaults).
+
+defaults:
+  hampel_window: 21
+  hampel_k: 3.0
+
+areas:
+  # ---------------------------------------------------------------- MPC daily
+  - name: mpc
+    list_prefix: "MPC: "
+    tier: daily
+    fleet_eligible: true          # geometry metrics; baseline-relative excluded below
+    matchers:
+      - slug_prefix: "beamgroup_beamoutputchange_"
+        forecast_eligible: true
+        forecast_levels: [0.01, 0.02, 0.03]
+        fleet_eligible: false
+        plausibility: {min: -5.0, max: 5.0}
+      - slug_prefix: "beamgroup_beamuniformitychange_"
+        forecast_eligible: true
+        forecast_levels: [0.01, 0.02, 0.03]
+        fleet_eligible: false
+        plausibility: {min: -5.0, max: 5.0}
+      - slug_prefix: "beamgroup_beamcentershift_"
+        fleet_eligible: false    # baseline-relative (spec: excluded from fleet view)
+      - slug_prefix: "isocentergroup_"
+      - slug_prefix: "gantrygroup_"
+      - slug_prefix: "collimationgroup_"
+      - slug_prefix: "couchgroup_"
+
+  # ------------------------------------------------- MPC individual MLC leaves
+  # List created by setup_mpc_leaves; deliberately NOT "MPC: "-prefixed.
+  - name: mpc_leaf
+    list_prefix: "MPC Leaf Checks: "
+    tier: monthly                # weekly-to-monthly Collimation Devices cadence
+    forecast_eligible: false
+    fleet_eligible: false
+    matchers:
+      - slug_regex: "collimationdevices.*mlc.*leaf"
+        derived:
+          kind: bank_residual    # leaf minus per-session bank mean
+          group: [position, bank]
+
+  # ------------------------------------------------------------ Daily Constancy
+  - name: daily_constancy
+    list_prefix: "Daily Constancy"
+    tier: daily
+    forecast_eligible: true
+    fleet_eligible: false
+    matchers:
+      - name_regex: "Dose Output"
+        forecast_levels: [0.01, 0.02, 0.03]
+        plausibility: {min: -15.0, max: 15.0}
+      - name_regex: "Energy"
+        forecast_eligible: false
+      - name_regex: "Flatness|Symmetry"
+        plausibility: {min: -10.0, max: 10.0}
+      - name_regex: "Center|Field Width"
+        forecast_eligible: false
+
+  # ------------------------------------------------------------------ ExacTrac
+  - name: exacTrac
+    list_prefix: "5.Tmt.ET."
+    tier_from_frequency: true     # D/W/M lists -> daily/weekly/monthly
+    matchers:
+      - name_regex: "Shift|Error|Distance|Deviation|Radius|Resolution|Output"
+        plausibility: {min: -50.0, max: 50.0}
+
+  # ---------------------------------------------------------------------- CT
+  - name: ct
+    list_prefix: "3.Sim.CT."
+    tier_from_frequency: true
+    matchers:
+      - name_regex: "HU|Noise|Scaling|Distortion|Resolution|Uniformity|Contrast|CNR|Slice|Laser|Couch|Geometry|Z-Axis"
+        plausibility: {min: -200.0, max: 200.0}
+
+  # --------------------------------------------------------------------- MRI
+  - name: mri
+    list_prefix: "3.Sim.MRI."
+    tier_from_frequency: true
+    matchers:
+      - name_regex: "Frequency|FWHM|Gain|Shift|Distance"
+        plausibility: {min: -50.0, max: 50.0}
+
+  # ----------------------------------------------------------------- Chambers
+  - name: chamber
+    list_prefix: "2.Phys.Chamber."
+    tier: quarterly
+    matchers:
+      - name_regex: "Difference|Corrected|ktp|Background|Reading|Leakage"
+        forecast_eligible: true
+        forecast_levels: [0.005, 0.02]
+        plausibility: {min: -20.0, max: 20.0}
+
+  # ------------------------------------------------------------- Monthly linac
+  - name: monthly_linac
+    list_prefix: "5.Tmt.Linac."   # Monthly Dosimetry/MLC/IGRT/Mechanical/PSQA
+    tier: monthly
+    matchers:
+      - name_regex: "Output|Flatness|Symmetry|Penumbra|Inflection|Wedge|Energy|Coincidence|Laser|Winston|Shift|Gamma|MLC|Deviation|Normalisation|Normalization|Distance|Dose Diff|Position"
+        plausibility: {min: -30.0, max: 30.0}
+
+# Excluded by design (not listed above): HDR (5.Tmt.HDR.*), task IDs,
+# string/boolean/upload tests, serial numbers, Ancillary.

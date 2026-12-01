@@ -33,6 +33,7 @@ urlpatterns = [
     url(r'^accounts/', include('qatrack.accounts.urls')),
     url(r'^qa/(?P<terms>.*)$', QAToQC.as_view()),
     url(r'^qc/', include('qatrack.qa.urls')),
+    url(r'^spc/', include('qatrack.spc.urls')),
     url(r'^reports/', include('qatrack.reports.urls')),
     url(r'^units/', include('qatrack.units.urls')),
     url(r'^core/', include('qatrack.qatrack_core.urls')),

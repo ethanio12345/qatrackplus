@@ -1,0 +1,85 @@
+# spc-detection
+
+## Purpose
+
+Turn cleaned series into per-segment statistical baselines and ongoing control
+signals that distinguish normal process noise from shifts, drifts and noise changes.
+
+## ADDED Requirements
+
+### Requirement: Segment-structured history
+
+Each series SHALL be divided into ordered segments separated by known events
+(confirmed calibrations, MPC re-baselines, service/component/software/EPID events,
+manual markers) and by detected change points. Baselines and Phase II monitoring
+SHALL be computed within segments only, never across segment boundaries.
+
+#### Scenario: Calibration splits the baseline
+- **WHEN** an external calibration on a machine's 6X output is confirmed for date D
+- **THEN** the 6X output series has a segment boundary at D, and the centre estimated after D reflects only post-D data
+
+### Requirement: Tier-aware Phase I baseline estimation
+
+For each segment the system SHALL estimate a centre and a moving-range-based sigma
+(individuals/moving-range method) and expose control limits at three sigma, with
+minimum clean-point counts scaled to the cadence tier (daily 10, weekly 6, monthly 5,
+quarterly 4) before full limits apply. Segments below the tier floor that have no
+predecessor SHALL be reported as insufficient rather than given limits. Limit
+constants SHALL match the published individuals/moving-range method.
+
+#### Scenario: Baseline appears once enough data accrues
+- **WHEN** a new daily-cadence segment accumulates its tenth clean point
+- **THEN** the segment shows a centre, moving-range sigma, and control limits consistent with the individuals/moving-range calculation, and the insufficient marker is gone
+
+### Requirement: Provisional baseline after events
+
+At a segment boundary the system SHALL resume monitoring on the first post-boundary
+point using a provisional baseline: the previous segment's moving-range sigma and a
+provisional centre (the last clean pre-boundary value). The centre SHALL be
+re-estimated from post-boundary data after a tier-specific number of clean points
+(daily 5, weekly 3, monthly 3, quarterly 2), with full Phase I re-baselining at the
+tier floor. Monitoring SHALL NOT be suspended between an event and full Phase I
+re-baselining, and points evaluated against a provisional baseline SHALL be marked
+as such.
+
+#### Scenario: Monitoring continues immediately after a calibration
+- **WHEN** a calibration is confirmed and the next daily point arrives
+- **THEN** the point is evaluated against a provisional baseline (inherited sigma), flagged as provisional, without a monitoring blackout
+
+#### Scenario: Provisional centre settles
+- **WHEN** the tier-specific number of clean post-calibration points has accrued
+- **THEN** the provisional centre is replaced by an estimate from post-calibration data, and the provisional marker clears once the tier floor is reached
+
+### Requirement: Phase II monitoring rules
+
+Every new point SHALL be evaluated against the current segment's baseline using:
+breach of the three-sigma limits, EWMA, two-sided CUSUM, and Nelson run rules. Each
+rule outcome SHALL be persisted per point with a status of ok, warn or action.
+
+#### Scenario: Point beyond limits is flagged
+- **WHEN** a new value lies outside the segment's three-sigma control limits
+- **THEN** the point is stored with status action and appears on the series chart as an action point
+
+#### Scenario: Small sustained drift is caught by time-weighted rules
+- **WHEN** successive values sit consistently on one side of the centre but within the three-sigma limits
+- **THEN** the EWMA and/or CUSUM rule marks the affected points warn even though no single point breaches a limit
+
+### Requirement: Noise-change detection
+
+When a new segment's moving-range sigma differs from the previous segment's by more
+than 50 %, the system SHALL raise a "process noise changed" signal for that series,
+distinct from centre-shift signals.
+
+#### Scenario: Variability increase after service
+- **WHEN** the segment following a component replacement has roughly double the previous segment's moving-range sigma
+- **THEN** the series carries a noise-changed signal and the weekly review surfaces it
+
+### Requirement: Idempotent recomputation
+
+Recomputing a series (backfill or correction) SHALL produce the same baselines,
+segments and signals as incremental evaluation of the same data, and SHALL NOT
+duplicate or orphan stored signals.
+
+#### Scenario: Backfill matches incremental
+- **WHEN** the full history of a series is recomputed from scratch after corrections
+- **THEN** segment boundaries, baselines and per-point statuses match the previously stored values for unchanged data

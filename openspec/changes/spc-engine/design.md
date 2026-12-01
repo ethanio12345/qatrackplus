@@ -1,0 +1,303 @@
+# Design: `spc-engine`
+
+## Context
+
+QATrack+ already holds the measurement history — 995k numeric TestInstances (36.7k
+TLIs), of which ≈848k are in SPC scope (MPC ≈563k across the Beam/Couch/Geometry/
+Collimation lists, Daily Constancy ≈238k, plus monthly, imaging and chamber lists) —
+the tolerances (per-UTI `Tolerance` snapshots) and the review/notification
+infrastructure. A first-generation trend engine (`qatrack/reports/qc/trend_engine.py`)
+renders I-chart z-flags, CUSUM and OLS drift per report run, but keeps no state
+between runs, uses a rolling 60-point baseline that adapts to (and therefore hides)
+drift, and has no event concept.
+
+Key empirical facts that shaped this design (measured on production data,
+Nov–Dec 2026):
+
+- Within-segment MPC noise is tiny: moving-range σ ≈ 0.08–0.2 % for beam output,
+  0.006–0.05 mm/° for geometry — while global σ is 2–9× larger. **The dominant signal
+  is step changes in the segment mean, not point scatter.** 6X output history is 13.6k
+  points fleet-wide (LA317 2.7k — the "n ≤ ~2.7k" bound for PELT).
+- MPC sessions record `BaselineDateTime` / `BaselineUUID` / `IsBaseline` in
+  `Check.xml` on the VA transfer shares for every machine back to 2017 (verified
+  across all 7 shares; ~1 min/machine to scan fully with 32 threads). Re-baselines
+  are therefore *exactly* recoverable. External machine calibrations are recorded
+  nowhere and must be inferred.
+- The shares contain no service-event record for the TrueBeams (census complete);
+  QATrack+'s `service_log` tables are empty (5 rows, 2020; 0 faults).
+- Individual MLC leaf rows exist **only** in Collimation Devices sessions
+  (`Results.csv`: 360 leaf rows = 3 MLC positions × 2 banks × 60 leaves, plus 120
+  backlash rows). Cadence is weekly–monthly and machine-dependent (CST 128 sessions/
+  42 mo, OBK 104/44, LA3 76/36, LA5 21/24, RFT 50/5.3) — never daily. QCPump
+  hard-excludes the rows and its upload path has no empty-payload guard.
+- Existing report selection rules are structural: the daily bundle resolves UTCs by
+  `name__istartswith "MPC: "`; the monthly archive selects active UTCs on linac units
+  with canonical frequencies and data in-window (it already selects all 20 MPC UTCs);
+  compliance due/overdue keys on `due_date` (set when `auto_schedule=True`). Any new
+  test list must be deliberately kept out of all of these.
+- Data quality hazards exist: MPC output changes of 83 %/16 %/−14 % (setup errors),
+  Daily Constancy values of 1.01 and 499.96, monthly IC "Output" stored in mixed
+  scales (0.04 → 26,096), symmetry stored as a ratio (~101 %), one 99999 ExacTrac
+  reconstructor error.
+- Constraints: qcluster kills tasks at 60 s (established pattern: entry points spawn
+  `manage.py` detached); dev and prod repos share the production Postgres DB; the
+  `readonly` DB alias exists for heavy reads; QCPump runs headless every 15 min from
+  `~/qcpump-runner/run_mpc_pump.py`; the myQA import creates TestInstances with
+  `bulk_create`, which does **not** fire `post_save` — ingestion cannot rely on
+  signals.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Persisted, incremental SPC state (points, segments, baselines, signals, events,
+  forecasts) so charts and alerts are consistent between runs and auditable.
+- Detection tuned to this data: change-point segmentation first, I-MR/EWMA/CUSUM
+  within segments, tier-aware parameters, and no monitoring blackout after events.
+- Effortless event confirmation (the "how do I say yes" requirement): every alert
+  surface deep-links into one pre-filled dialog.
+- Honest forecasting: ensemble + backtest selection, simulated crossing-time
+  distributions, red/amber states as agreed.
+- Zero behavioural change to existing reports (byte-identical legacy rendering; new
+  lists invisible to every existing selection rule).
+- Shadow mode for 4–6 weeks before any email is sent.
+
+**Non-Goals:** see proposal (no HDR, no image analysis, no tolerance writes, no
+share/myQA writes, no deep learning, trend/compliance Ethos exclusion not inherited
+by SPC).
+
+## Decisions
+
+### D1. New app `qatrack/spc/` rather than extending `reports/qc/`
+
+SPC is stateful infrastructure (models + engine + UX), not a report. `reports/qc`
+keeps its renderers; `spc` owns state and computation, and reports *consume* it.
+*Alternative:* grow `trend_engine.py` — rejected: report-scoped recomputation cannot
+support persistent segments/events/alerts, and mixing would entangle rendering with
+state.
+
+### D2. Data model
+
+- `SpcSeries` — identity **(unit, test, derived_kind)** with `derived_kind ∈ {raw,
+  bank_residual, deviation}`; `test` is null for derived series (which carry their
+  source definition instead). Energy is a *derived grouping attribute* parsed from
+  the test name, not part of identity. Fields: tier (daily/weekly/monthly/quarterly),
+  enabled, plausibility config, forecast levels config, forecast_eligible,
+  fleet_eligible, `last_watermark`.
+- `SpcPoint` — series FK, nullable test_instance FK, work_completed, value_raw,
+  value_clean, filtered + filter_reason, segment FK, EWMA/CUSUM state columns.
+  Indexed on (series, work_completed). Filtered rows are retained, never deleted.
+- `SpcSegment` — series FK, valid_from/to, source (initial / event / change-point /
+  manual), centre, sigma_mr, n_points, status (provisional/confirmed/retired).
+- `SpcEvent` — unit FK, date, type (`mpc_rebaseline`, `software_upgrade`,
+  `machine_calibration`, `planned_service`, `component_replaced`,
+  `epid_calibration`, `data_error`, `unknown`), source (`check_xml`,
+  `upgrade_backup`, `inferred`, `manual`), status (candidate/confirmed/rejected/
+  void), confirmed_by/at, adjustment_amount, note, M2M affected series, optional FK
+  to `service_log.ServiceEvent`, voided_at.
+- `SpcSignal` — series FK, point FK, per-rule outcomes (JSON, stored only when
+  non-ok), status (ok/warn/action), timestamp.
+- `SpcForecast` — series FK, as_of, method selection + backtest scores (JSON),
+  per-level P(7d)/P(30d)/median/5th-percentile, alert state (ok/amber/red),
+  simulation seed.
+- `FleetStat` — metric family, date, fleet median, MAD, per-machine deviations.
+
+Identity is (unit, test, derived_kind), not (unit, UTC) — the myQA import shares
+`Test` objects across lists, so series survive the list migrations already observed
+(Chamber Q → Quarterly, CT physics → RTs, Oct-2024 monthly list rename).
+
+### D3. Detection pipeline
+
+clean → segment → baseline → monitor; **incremental by watermark polling** — a
+15-min `spc_ingest` schedule selects TestInstances newer than each series'
+`last_watermark` (numeric, `skipped=False`) and appends/evaluates; a nightly full
+pass (`spc_nightly`) re-segments and re-forecasts; `spc_backfill` handles
+corrections. Django signals are not used (the myQA import's `bulk_create` bypasses
+`post_save`; polling covers API, manual and bulk paths uniformly).
+
+- **Cleaning (ordered):** per-series physical-range filter *before* segmentation
+  (cheap, unambiguous); robust Hampel filter (window 21, 3·MAD) *within* segments
+  only — a window straddling a genuine step flags the short side as outliers and
+  would erase the very change points detection exists for.
+- **Segmentation:** `ruptures` PELT ("rbf") on the cleaned series *within*
+  event-known boundaries, with tier-aware `min_size` (daily 10, weekly 6, monthly 5,
+  quarterly 4). Event-known boundaries always win over statistical ones; detected
+  change points become boundaries and spawn candidate events.
+- **Baseline (Phase I):** centre = segment median; σ = MR̄/1.128 computed on
+  in-control (Nelson-clean) consecutive points; full limits from the tier floor
+  (daily 10, weekly 6, monthly 5, quarterly 4 clean points). **Provisional
+  baseline:** at any boundary, monitoring resumes on the first post-boundary point
+  against centre = last clean pre-boundary value with σ inherited from the previous
+  segment (status provisional); the centre is re-estimated after 5 (daily) / 3
+  (weekly, monthly) / 2 (quarterly) clean points and full Phase I re-baselining
+  happens at the tier floor. This restores the agreed "carry σ_MR" behaviour and
+  avoids a 5-day–15-month blackout after every calibration (worst case: quarterly
+  chamber series). Segments below the tier floor *without* a predecessor report
+  "insufficient".
+- **Monitor (Phase II):** 3σ I-MR breach (limits centre ± 2.66·MR̄), EWMA (λ=0.2,
+  L=2.86 — Sanghangthum's daily-QA choice), two-sided CUSUM (k=0.5, h=5, reusing the
+  existing scheme), Nelson rules 1–4. All evaluated per point, stored per point.
+- **Noise change:** when a new segment's σ_MR differs from the previous segment's by
+  more than 50 %, raise a "process noise changed" signal, distinct from centre-shift
+  signals.
+
+*Alternative:* Bayesian online change-point detection — rejected for opacity; PELT +
+events is explainable to physicists.
+
+### D4. Events: import, inference, confirmation
+
+- **Import:** `spc_scan_mpc_checkxml` walks each machine's `MPCChecks` for new dirs
+  (state file per share; seconds incremental; ThreadPool 32 for full scans), parses
+  `Check.xml` (utf-8-sig), creates `mpc_rebaseline` on baseline-UUID/datetime
+  transitions or `IsBaseline=true` (linked to the template family and unit); also
+  scans `MPC/Archive/UpgradeBackup_*.zip` names for `software_upgrade`. Runs in
+  `spc_nightly` and can be invoked from the pump runner cycle. Strictly read-only on
+  the shares.
+- **Inference:** any detected change-point not covered by an imported event creates a
+  `candidate` event; coincidence scan looks ±2 days for monthly-dosimetry TLIs,
+  Down Day TLIs, and TLI comments, and ranks candidates so likely calibrations
+  surface first.
+- **Confirmation UX (the "easy yes"):** one Django view + dialog reachable from all
+  surfaces (weekly review row, chart page marker, notification email deep link).
+  Pre-filled: date, unit, affected series (pre-ticked), suggested magnitude
+  (segment-median delta), note. Submit creates/updates the `SpcEvent`, closes ticked
+  segments, resets signal state, records the adjustment amount, creates/links a
+  `service_log.ServiceEvent` (ServiceType "Calibration" / "Planned service" /
+  "Component replaced" and UnitServiceArea rows seeded once), resolves alarms, and
+  recomputes forecasts for affected series.
+- **data_error** excludes instances (via `SpcPoint.filtered`) without creating a
+  boundary; **undo** voids the event (audit trail kept; the linked ServiceEvent is
+  voided, not deleted), merges segments, recomputes. Manual entry is allowed for
+  arbitrary past dates; every operation is audited (who/when).
+*Alternative:* free-text annotations only — rejected: no machine-readable effect on
+segments/signals.
+
+### D5. Forecasting
+
+Candidates fitted on the current segment: **ARIMA(p, d, q)+drift with d ∈ {0, 1}
+selected by AIC within each d (p, q ≤ 2)** — the d=1 family is the Zwan benchmark;
+the d=0 candidate keeps intervals honest on stationary segments (a d=1-only ensemble
+assigns a zero-drift series sitting 10σ from the 1 % level P(cross ≤ 30 d) ≈ 7 %,
+which would defeat the "no crossing forecast" rule) — plus **Holt damped ETS** and a
+**Theil–Sen segment slope**. Selection by rolling-origin backtest at 5 and 20
+working-day horizons, scored by RMSE **plus the 80 % interval score (Winkler)** —
+interval coverage alone rewards over-wide bands; ties favour the simpler method.
+Selection runs **weekly and on segment change** (≈10⁵ fits will not fit a nightly
+budget); nightly work is refit-selected-model + Monte-Carlo re-simulation (10,000
+seeded paths × 90 days, seed stored) → per-level P(≤7 d), P(≤30 d), median and
+5th-percentile dates. Working-day horizons map to calendar dates using weekdays
+(holiday calendar pluggable). Red/amber exactly as specified in `spc-forecasting`.
+Leaf and geometry series are not forecast; forecastable = output/constancy/dose-type
+series flagged in `SpcSeries`.
+
+### D6. Leaf import
+
+New shared TestList **`MPC Leaf Checks: Collimation Devices`** — 480 tests (leaf
+positions across three MLC positions × two banks × 60 leaves + 120 backlash-leaf
+values), tolerances read per-row from the Results.csv `Threshold` column (as
+`setup_mpc_tests` does), created by an idempotent in-repo management command
+(`setup_mpc_leaves`, mirroring `setup_mpc_tests` conventions including verbatim slug
+ports). The name deliberately **does not** start with `MPC: ` so `resolve_mpc_utcs`
+(daily bundle) cannot pick it up. The leaf UTCs get **frequency "Other"**
+(non-canonical → excluded by the archive selection rule by design) and
+**`auto_schedule=False`** (no due date → absent from compliance due/overdue).
+Regression tests assert absence from all five selection rules.
+
+Runner side (external, backed up first): a `LeafOnlyMPCPump(QATrackMPCPump)` subclass
+in `~/qcpump-runner/run_mpc_pump.py` overriding `include_test` (leaf rows only),
+`id_for_record` (`"QCPump/MPC/%s/%s/%s/leaves"` — avoids dedup collision with the
+aggregate instance), and **filtering records to Collimation Devices sessions** —
+QCPump's upload path has no empty-payload guard, so without the record filter it
+would post a valueless TLI for every daily Beam/Geometry/Couch session. One extra
+config per machine (`MPC_LEAF_<M>`, same `tds directory`); the runner selects the
+subclass by name prefix. Volume ≈ 0.4–4.3k TestInstances/machine/month; leaves
+accrue from deployment (a historical leaf backfill from the shares remains possible
+and is deferred).
+
+### D7. Reporting and alerting
+
+Weekly review = one Django page gated on `SPC_REVIEW_GROUPS` (default `Physicist` +
+`Admin`): red/amber table, ranked unexplained candidates with coincidences,
+noise-changed list, filtered-value summary, fleet heatmap (geometry-only; robust
+median/MAD across active TrueBeams — six machines, so presented as ranking rather
+than significance). Monthly SPC section = a new section builder consumed by the
+**trend report pack** (`trend_reports.generate_trend_reports` +
+`reports/qc/render.py`) — not the archive's `TestListInstanceDetailsReport` path:
+per machine, red/amber summary, annotated charts (`trend_engine` PNG rendering with
+an opt-in event-annotation parameter; legacy call sites unchanged, keeping archived
+reports byte-identical), crossing tables, and the period's **event/adjustment
+ledger**. Non-linac series (CT/MRI/chamber/DXR) are surfaced through the weekly
+review and chart views. SPC scope is **independent of `reports/qc/scope.py`** (whose
+LA317 / `5.Tmt.ET*` exclusion is trend/compliance-specific). Emails via a small
+`spc/notifications.py` (extend the `notifications` app only if trivial), gated by
+`SPC_ALERTS_ENABLED` (default False → shadow mode).
+
+### D8. Performance & scheduling
+
+Incremental per-point evaluation is O(1) per series (EWMA/CUSUM recursions). Heavy
+work runs in one detached nightly `manage.py spc_nightly` (full ingest, re-segment,
+forecast refresh, fleet stats, share scan, review snapshot) writing only to SPC
+tables; qcluster entry points return immediately (established `_run_detached`
+pattern). Volumes: 848k in-scope points; PELT is O(n) per series (n ≤ ~2.7k); the
+weekly backtest is the only expensive step (≈10⁵ fits, run detached, minutes to ~1 h).
+`SpcPoint`/`SpcSignal` rows are lean (JSON only when non-ok) and indexed on (series,
+work_completed). django-q schedules created idempotently by `setup_spc_schedules`:
+`spc_ingest` (every 15 min), `spc_nightly` (01:00), backtest selection (weekly),
+weekly review snapshot (Mon 06:30), monthly SPC section (after the existing
+archive); the existing pump timer is untouched.
+
+## Risks / Trade-offs
+
+- [Alert fatigue from over-sensitive change-point detection on noisy series] → PELT
+  penalty calibrated on the shadow-period data; per-series penalty override; the
+  false-alarm acceptance test is defined on *candidates and red/amber states*, not
+  raw rule signals (in-control rule signals alone run of order ten per machine-month
+  across ~50 daily series, so measuring on them would be unachievable by design).
+- [Inferred "calibration" candidates that are actually faults] → labelling is
+  explicit; "unknown" persists and escalates if unexplained > 2 weeks; the three-way
+  consistency (MPC step vs re-baseline flag vs monthly IC) is shown in the dialog.
+- [Baseline-relative MPC output drift conflates machine drift with EPID panel drift]
+  → Daily Constancy and monthly IC series charted alongside; the crossing table is
+  framed as "MPC-relative"; IC anchor overlaid on the same chart.
+- [Mixed-scale monthly IC "Output" values corrupt baselines] → per-unit/era scale
+  detection at ingest; unresolvable scales filtered and surfaced for a data fix.
+- [New leaf list leaks into existing reports] → non-canonical frequency +
+  `auto_schedule=False` + regression tests over all five selection rules (daily
+  bundle prefix, archive frequency+has-data, compliance due-date, trend daily tier,
+  trend periodic tier).
+- [Silent misconfiguration of series scope] → `spc_backfill --dry-run` summary
+  (series count, point counts, filtered counts) reviewed before enabling; scope is
+  declarative and auditable in admin.
+- [External runner drift (leaf import outside repo)] → runner subclass kept minimal,
+  backed up, exercised by a smoke check; QCPump upgrade procedure documents
+  re-applying the override.
+- [statsmodels/ruptures added to prod venv] → pinned and numpy-1.x compatible;
+  deployed via the existing `uv sync` path; pure-Python wheels.
+
+## Migration Plan
+
+0. Take the established DB backup (`backup.sh`) **before the first migrate** — dev
+   and prod share the database.
+1. Merge app + models + management commands behind `SPC_ALERTS_ENABLED=False`
+   (shadow); `python manage.py migrate` (additive tables only).
+2. `spc_sync_series`; `spc_backfill --dry-run` review → real backfill;
+   `spc_scan_mpc_checkxml` for all shares (read-only).
+3. Create `MPC Leaf Checks: Collimation Devices` (`setup_mpc_leaves`); deploy the
+   runner subclass; verify one machine cycle (leaf TLIs only for collimation
+   sessions; aggregate lists unchanged; no valueless TLIs). Leaves accrue from
+   deployment.
+4. Shadow period 4–6 weeks: review page live, no emails; tune penalties/thresholds;
+   run `spc_validate` (positive controls, known episodes, candidate false-alarm
+   rate, backtest table).
+5. Enable alerts for the reviewer groups; register schedules
+   (`setup_spc_schedules`).
+6. Rollback: disable schedules + flag; SPC tables are additive and unused by
+   clinical workflows, so removal is a safe `migrate` reverse.
+
+## Open Questions
+
+- Whether to backfill individual leaves from historical `Results.csv` files (the raw
+  data exists on the shares back to 2023–24; only QATrack+ lacks it) — deferred; the
+  import path is identical either way.
+- Public-holiday calendar source for working-day horizons (AU NSW) — pluggable;
+  default weekdays-only until a calendar feed is chosen.
