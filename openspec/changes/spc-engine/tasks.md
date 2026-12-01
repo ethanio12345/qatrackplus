@@ -19,7 +19,7 @@
 
 ## 3. Detection engine
 
-- [ ] 3.1 Implement cleaning (`engine/cleaning.py`): per-series physical-range filter before segmentation and within-segment Hampel (window 21, 3·MAD) after; verify unit tests on synthetic series with injected outliers and a step produce the expected excluded indices and keep the step.
+- [x] 3.1 Implemented cleaning (`engine/cleaning.py`): `physical_range_mask` (min/max bounds, one-sided allowed), `hampel_mask` (window 21 centred, shrunk at edges, 3·1.4826·MAD, MAD==0 rejects any deviation), `clean_segment` (range first, Hampel over range-passing values via nan-aware windows, distinct reasons). 20 unit tests incl. the design motivation demonstrated: a short 8-point excursion is erased wholesale by whole-series Hampel but survives intact as its own segment.
 - [ ] 3.2 Implement segmentation (`engine/segments.py`): event-known boundaries as hard constraints, PELT ("rbf") within them with tier-aware min_size (daily 10 / weekly 6 / monthly 5 / quarterly 4); verify a synthetic step series yields a boundary within ±1 point of the true step.
 - [ ] 3.3 Implement Phase I baselines (`engine/baselines.py`): median centre, MR̄/1.128 sigma on Nelson-clean consecutive points, tier floors (daily 10 / weekly 6 / monthly 5 / quarterly 4); verify constants against published I-MR reference values in a unit test.
 - [ ] 3.4 Implement the provisional baseline (inherited σ_MR + last clean pre-boundary centre, marked provisional; centre re-estimated after daily 5 / weekly 3 / monthly 3 / quarterly 2 clean points); verify unit tests: monitoring continues on the first post-boundary point and the provisional marker clears at the floor.
