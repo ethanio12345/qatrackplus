@@ -98,6 +98,15 @@ session) via a subclass of the stock pump:
 - Config history-days = 2 for recurring pumps. The pump dedups via `user_key`
   (`QCPump/MPC/<serial>/<date>/<check-type>`), so re-scans are harmless.
 
+## Unit naming convention
+
+Unit display names carry the full Varian H-serial (adopted 2026-12-02):
+`Coast: H192361`, `Outback: H192362`, `LA317: 2972` (Ethos — no H-serial
+recorded), `LA414: H191733`, `LA512: H191182`, `LA524: H196713`,
+`LA224: H196406`, `RFT26: H197686`. Pump routing is unaffected — it matches
+`units_unit.serial_number` (short serial, per the table above) — and
+`mpc_device_map.yaml` `unit_name` entries mirror the display names.
+
 ## Failure modes
 
 | Symptom | Cause | Action |

@@ -24,14 +24,14 @@ frequency: Daily
 
 machines:
   CST:
-    unit_name: "Coast: 2361"
+    unit_name: "Coast: H192361"
     serial: "2361"
     mode: research
     # decommissioned clinically, kept for research: keep importing, but never
     # schedule (no due dates / overdue notices)
     auto_schedule: false
   LA2:
-    unit_name: "LA224"
+    unit_name: "LA224: H196406"
     serial: "6406"
     mode: recurring
   LA3:
@@ -39,7 +39,7 @@ machines:
     serial: "2972"
     mode: recurring
   LA4:
-    unit_name: "LA414: 1733"
+    unit_name: "LA414: H191733"
     serial: "1733"
     mode: oneshot
     auto_schedule: false  # decommissioned: import history, never schedule
@@ -47,20 +47,20 @@ machines:
   # (~/mpc_audit/convert_mpc_xlsx.py), which writes TDS-style Results.csv
   # trees under root_override; then setup_mpc_tests picks it up like a share.
   LA512:
-    unit_name: "LA512: 1182"
+    unit_name: "LA512: H191182"
     serial: "1182"
     mode: archive
     auto_schedule: false  # decommissioned: import archive, never schedule
     root_override: "/home/bchcphysics/mpc_archive_csv"
   LA5:
-    unit_name: "LA524"
+    unit_name: "LA524: H196713"
     serial: "6713"
     mode: recurring
   OBK:
-    unit_name: "Outback: 2362"
+    unit_name: "Outback: H192362"
     serial: "2362"
     mode: recurring
   RFT:
-    unit_name: "RFT26 - H197686"
+    unit_name: "RFT26: H197686"
     serial: "7686"
     mode: recurring
