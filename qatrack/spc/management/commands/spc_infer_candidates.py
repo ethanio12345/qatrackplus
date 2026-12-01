@@ -1,4 +1,5 @@
 """Create candidate events from unexplained change points (task 4.3)."""
+
 from django.core.management.base import BaseCommand
 
 from qatrack.qa.models import Unit

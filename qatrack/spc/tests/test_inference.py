@@ -4,6 +4,7 @@ Seeds units/series/segments directly (no points needed — inference works on
 segments) and TLIs for the coincidence scan. Includes the design's seeded
 scenario: a step one day after a monthly dosimetry session ranks first.
 """
+
 import datetime
 
 from django.test import TestCase
@@ -21,8 +22,14 @@ def _aware(y, m, d, hour=9):
     return timezone.make_aware(datetime.datetime(y, m, d, hour, 0))
 
 
-def _seed_series(unit, name="output", centre_a=100.0, centre_b=105.0,
-                 boundary=None, boundary_source=models.SpcSegment.SOURCE_CHANGE_POINT):
+def _seed_series(
+    unit,
+    name="output",
+    centre_a=100.0,
+    centre_b=105.0,
+    boundary=None,
+    boundary_source=models.SpcSegment.SOURCE_CHANGE_POINT,
+):
     """A series with two segments: initial + a boundary at ``boundary``."""
     series = models.SpcSeries.objects.create(
         unit=unit,
@@ -107,9 +114,7 @@ class TestUnexplainedBoundaries(TestInferenceBase):
 
     def test_event_sourced_segment_not_a_candidate(self):
         # boundaries that already belong to an event segment aren't statistical
-        series = _seed_series(
-            self.unit, boundary_source=models.SpcSegment.SOURCE_EVENT
-        )
+        series = _seed_series(self.unit, boundary_source=models.SpcSegment.SOURCE_EVENT)
         models.SpcEvent.objects.create(
             unit=self.unit,
             date=datetime.date(2026, 3, 2),
@@ -135,7 +140,9 @@ class TestCoincidenceScan(TestInferenceBase):
         test_list = TestList.objects.filter(name=utc_name).first()
         if test_list is None:
             test_list = qa_utils.create_test_list(name=utc_name)
-        utc = qa_utils.create_unit_test_collection(unit=self.unit, test_collection=test_list)
+        utc = qa_utils.create_unit_test_collection(
+            unit=self.unit, test_collection=test_list
+        )
         tli = qa_utils.create_test_list_instance(
             unit_test_collection=utc, work_completed=when
         )
@@ -150,9 +157,7 @@ class TestCoincidenceScan(TestInferenceBase):
 
     def test_monthly_dosimetry_detected(self):
         self._tli(MONTHLY_DOSIMETRY_NAME, _aware(2026, 3, 1))
-        found = inference.coincidence_scan(
-            self.unit, datetime.date(2026, 3, 2)
-        )
+        found = inference.coincidence_scan(self.unit, datetime.date(2026, 3, 2))
         assert [c["kind"] for c in found] == ["monthly_dosimetry"]
         assert found[0]["date"] == datetime.date(2026, 3, 1)
 
@@ -162,7 +167,9 @@ class TestCoincidenceScan(TestInferenceBase):
         assert [c["kind"] for c in found] == ["down_day"]
 
     def test_comment_on_any_list_detected(self):
-        self._tli("Daily QA III", _aware(2026, 3, 3), comment="reset baselines after cal")
+        self._tli(
+            "Daily QA III", _aware(2026, 3, 3), comment="reset baselines after cal"
+        )
         found = inference.coincidence_scan(self.unit, datetime.date(2026, 3, 2))
         assert [c["kind"] for c in found] == ["comment"]
         assert "reset baselines" in found[0]["detail"]
@@ -189,7 +196,9 @@ class TestCoincidenceScan(TestInferenceBase):
 class TestInferCandidates(TestInferenceBase):
     def _monthly_tli(self, when):
         test_list = qa_utils.create_test_list(name=MONTHLY_DOSIMETRY_NAME)
-        utc = qa_utils.create_unit_test_collection(unit=self.unit, test_collection=test_list)
+        utc = qa_utils.create_unit_test_collection(
+            unit=self.unit, test_collection=test_list
+        )
         return qa_utils.create_test_list_instance(
             unit_test_collection=utc, work_completed=when
         )
@@ -215,9 +224,7 @@ class TestInferCandidates(TestInferenceBase):
         """The design's seeded scenario: the step after a monthly session gets
         the calibration suggestion and ranks first."""
         series_a = _seed_series(self.unit, name="output", boundary=_aware(2026, 3, 2))
-        series_b = _seed_series(
-            self.other, name="output", boundary=_aware(2026, 3, 2)
-        )
+        _seed_series(self.other, name="output", boundary=_aware(2026, 3, 2))
         self._monthly_tli(_aware(2026, 3, 1))  # monthly session the day before
 
         created = inference.infer_candidates()
@@ -235,7 +242,9 @@ class TestInferCandidates(TestInferenceBase):
     def test_down_day_suggests_planned_service(self):
         _seed_series(self.unit)
         test_list = qa_utils.create_test_list(name=DOWN_DAY_NAME)
-        utc = qa_utils.create_unit_test_collection(unit=self.unit, test_collection=test_list)
+        utc = qa_utils.create_unit_test_collection(
+            unit=self.unit, test_collection=test_list
+        )
         qa_utils.create_test_list_instance(
             unit_test_collection=utc, work_completed=_aware(2026, 3, 1)
         )

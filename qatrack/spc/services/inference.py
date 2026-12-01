@@ -22,6 +22,7 @@ Idempotency: a boundary is *covered* — and therefore not re-proposed — while
 any non-void event of any source exists for the unit within ±2 days. Voiding
 (un-doing) an event releases its date for re-inference.
 """
+
 import datetime
 
 from django.contrib.contenttypes.models import ContentType
@@ -55,7 +56,9 @@ def local_date(dt):
 
 
 def _window(date, window=COINCIDENCE_WINDOW_DAYS):
-    return date - datetime.timedelta(days=window), date + datetime.timedelta(days=window)
+    return date - datetime.timedelta(days=window), date + datetime.timedelta(
+        days=window
+    )
 
 
 def unexplained_boundaries(unit=None, window=COINCIDENCE_WINDOW_DAYS):
