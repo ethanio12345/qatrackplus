@@ -25,7 +25,8 @@ from qatrack.qa import models
 #
 # The default now includes ``"Treatment LINAC"`` (the UnitType emitted by
 # ``create_myqa_units`` for myQA-discovered linacs). Pre-fix, myQA-created
-# linacs (including RFT26 / unit 437) were silently invisible to
+# linacs (including RFT26, unit 437 at the time — renumbered to 9 on
+# 2026-12-01) were silently invisible to
 # ``select_archive_utcs`` and ``clear_stale_due_dates --linacs-only``. See
 # openspec change myqa-centre-config-externalisation (qa-suite-selection delta).
 LINAC_UNIT_TYPE_NAMES = (

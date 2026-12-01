@@ -200,7 +200,8 @@ uv run python manage.py setup_myqa_setup_schedule  # weekly auto-setup
 
 **Latent bug fixed by Change A:** the pre-refactor
 `create_myqa_units.py` classified linacs by unit-number range, which
-mis-classified RFT26 (unit 437) as `Audit / Safety / Security` because
+mis-classified RFT26 (then unit 437 — renumbered to 9 on 2026-12-01 to sit
+with the other linacs) as `Audit / Safety / Security` because
 435-441 was a Safety range. The new name-pattern classification correctly
 identifies RFT26 as `Treatment LINAC`. `LINAC_UNIT_TYPE_NAMES` in
 `reports/qa_selection.py` now includes `"Treatment LINAC"` so
@@ -219,8 +220,9 @@ openspec status --change "<name>" --json
 openspec instructions apply --change "<name>" --json
 ```
 
-Active and archived changes under `openspec/changes/`. **There are currently no
-active changes.** Design docs for the myQA redesign live in the archive at
+Active and archived changes under `openspec/changes/`. **Active changes:**
+`mpc-daily-qa-integration` (MPC QCPump integration) and `spc-engine` (SPC engine).
+Design docs for the myQA redesign live in the archive at
 `openspec/changes/archive/2026-07-09-myqa-dynamic-taskname-import/`; the linac
 QA archive design is at `openspec/changes/archive/2026-07-09-linac-qa-report-archive/`;
 the centre-portability programme (3 changes) lives at
@@ -252,7 +254,7 @@ Periodic PDF record-keeping for linac QA (see `openspec/changes/linac-qa-report-
 | UTC selection rule | `qatrack/reports/qa_selection.py` (`select_archive_utcs`, `previous_month_window`, `LINAC_UNIT_TYPE_NAMES`) |
 | Archive (per-UTC PDF → zip → email) | `qatrack/reports/qa_archive.py` (`generate_archive`, `render_utc_pdf`, `email_archive`, `copy_to_mirror`, `email_report_pack`) |
 | Daily QA bundle (constancy physics tests) | `qatrack/reports/qc/daily_bundle.py` (`generate_daily_bundles`, `resolve_current_daily_constancy_utc`) |
-| Trend/compliance scope (Ethos excluded) | `qatrack/reports/qc/scope.py` |
+| Trend/compliance scope (LA317/ExacTrac excluded) | `qatrack/reports/qc/scope.py` |
 | Trend/SPC engine (LJ charts, z-flags, CUSUM, drift) | `qatrack/reports/qc/trend_engine.py` |
 | Trend reports (daily + periodic tiers) | `qatrack/reports/qc/trend_reports.py` (`generate_trend_reports`) |
 | Compliance report (overdue/backlog/instruments/MPPG 8.b) | `qatrack/reports/qc/compliance.py` (`generate_compliance_report`) |
@@ -271,8 +273,9 @@ uv run python manage.py qa_compliance_report --dry-run                    # sect
 uv run python manage.py qa_compliance_report                              # full PDF + CSVs
 ```
 
-Scope: Ethos (`LA317` / `5.Tmt.ET*`) excluded everywhere (see
-`qatrack/reports/qc/scope.py`). Daily tier skips units with no data in 90
+Scope: LA317 (ExacTrac — a TrueBeam STx, not an Ethos) and `5.Tmt.ET*` lists excluded
+from trend/compliance reports (see `qatrack/reports/qc/scope.py`; the SPC engine does
+NOT inherit this exclusion — LA317 is in SPC scope). Daily tier skips units with no data in 90
 days. SPC uses baseline mean/σ + z-flags + CUSUM + drift; tolerances always
 come from the configured QATrack+ `Tolerance` objects (MPPG 8.b is the framing
 reference, not a hardcoded source). Tests:

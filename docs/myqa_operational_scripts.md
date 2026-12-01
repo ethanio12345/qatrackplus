@@ -169,7 +169,7 @@ Recomputing last_instance on 12 UTCs.
 $ uv run python manage.py myqa_validate --days 30
 Validating last 30 days against myQA...
 ────────────────────────────────────────────────────────────────────────────────
-  ✓ Daily Constancy Check                              (unit 437, RFT26 - H197686)
+  ✓ Daily Constancy Check                              (unit 9, RFT26 - H197686)
       Sessions in window: myQA  14  ↔  QATrack+  14  (imported total: 14)
   ⚠ 5.Tmt.Linac.Monthly - MLC                          (unit 3, LA317: 2972)
       Sessions in window: myQA   5  ↔  QATrack+   3  (imported total: 3)

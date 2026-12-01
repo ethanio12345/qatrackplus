@@ -251,7 +251,7 @@ If your centre's myQA condition names for angular quantities (gantry/collimator/
 
 ### "No UTC for unit X / list Y" errors during import
 
-**Symptom:** `import_myqa` reports `Skipped (err): N`, with reasons like `"No UTC for unit 437 / list daily_constancy_check"`.
+**Symptom:** `import_myqa` reports `Skipped (err): N`, with reasons like `"No UTC for unit 9 / list daily_constancy_check"`.
 
 **Cause:** A Unit/TaskList pair has no `UnitTestCollection`. Either the device isn't in `myqa_device_map.yaml`, or `setup_myqa_tests` hasn't been run since the unit started producing data for that TaskName.
 

@@ -24,10 +24,10 @@
 #                          default IBA-template-path regexes (\.d, \.m, etc.).
 #
 # Default values below are extracted from create_myqa_units.py (pre-refactor)
-# and reproduce BCHC's behaviour. The only intentional change is for unit
-# 437 (RFT26) which is now correctly classified as Treatment LINAC; the
-# pre-refactor number-range rule (435-441 → Safety) wrongly classified it
-# as Audit/Safety/Security. See openspec change
+# and reproduce BCHC's behaviour. The only intentional change is for RFT26
+# (unit 9 since 2026-12-01, formerly 437) which is now correctly classified as
+# Treatment LINAC; the pre-refactor number-range rule (435-441 → Safety)
+# wrongly classified it as Audit/Safety/Security. See openspec change
 # myqa-centre-config-externalisation (qa-suite-selection delta).
 
 network_name: "BCHC/CPMCC"
@@ -190,7 +190,7 @@ unit_energy_caps:
   5: {photons: [], electrons: []}                                         # LA512 — retired Jul 2024
   7: {photons: [6X, 6FFF, 10X, 10FFF], electrons: []}                     # LA524 — no electrons
   8: {photons: [6X, 6FFF, 10X, 10FFF], electrons: []}                     # LA224 — no electrons
-  437: {photons: [6X, 6FFF, 10X, 10FFF], electrons: [6, 9, 12, 15]}       # RFT26 — no 18X
+  9: {photons: [6X, 6FFF, 10X, 10FFF], electrons: [6, 9, 12, 15]}         # RFT26 — no 18X (renumbered 437 -> 9 on 2026-12-01)
 
 # Condition-name → unit allowlists (complement unit_energy_caps for condition
 # families that carry no MV/MeV token, so the energy classifier can't scope
