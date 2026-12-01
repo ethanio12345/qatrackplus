@@ -31,7 +31,8 @@ class Command(BaseCommand):
 
         utcs = qa_models.UnitTestCollection.objects.select_related("unit", "frequency")
         created = updated = untracked = tracked = 0
-        per_area = {}  # area name -> set of distinct series slugs
+        per_area = {}  # area name -> set of distinct series slugs (first UTC wins)
+        seen = set()  # slugs already ensured: later UTCs must not re-spec them
         for utc in utcs.iterator():
             tests_object = utc.tests_object  # generic FK: TestList or TestListCycle
             if tests_object is None or not isinstance(tests_object, qa_models.TestList):
@@ -46,10 +47,16 @@ class Command(BaseCommand):
                     continue
                 if wanted_areas and spec.area.name not in wanted_areas:
                     continue
+                slug = series_slug(utc.unit, membership.test)
+                if slug in seen:
+                    # Same (unit, test) reachable via several UTCs/list versions.
+                    # First (lowest-pk UTC) wins so the stored spec — tier,
+                    # plausibility, forecast flags — is deterministic and the
+                    # per-area report matches the DB exactly.
+                    continue
                 tracked += 1
-                per_area.setdefault(spec.area.name, set()).add(
-                    series_slug(utc.unit, membership.test)
-                )
+                seen.add(slug)
+                per_area.setdefault(spec.area.name, set()).add(slug)
                 if dry:
                     continue
                 _, was_created = ensure_series(utc.unit, membership.test, spec)

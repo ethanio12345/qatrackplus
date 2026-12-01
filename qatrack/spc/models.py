@@ -70,7 +70,9 @@ class SpcSeries(models.Model):
     slug = models.CharField(max_length=255, unique=True, db_index=True)
     name = models.CharField(max_length=255)
     energy = models.CharField(max_length=20, blank=True, default="")
-    metric_family = models.CharField(max_length=100, blank=True, default="")
+    # Slug up to the energy marker; can be the full slug for energy-less
+    # monthly suites (e.g. IGRT coincidence tests) — needs the full 255.
+    metric_family = models.CharField(max_length=255, blank=True, default="")
 
     tier = models.CharField(max_length=10, choices=TIERS, default=TIER_DAILY)
     enabled = models.BooleanField(default=True)
@@ -397,7 +399,8 @@ class SpcForecast(models.Model):
 class FleetStat(models.Model):
     """Fleet median/MAD snapshot for one geometry metric family and date."""
 
-    metric_family = models.CharField(max_length=100, db_index=True)
+    # Mirrors SpcSeries.metric_family (full slug for energy-less suites).
+    metric_family = models.CharField(max_length=255, db_index=True)
     date = models.DateField(db_index=True)
     median = models.FloatField(null=True, blank=True)
     mad = models.FloatField(null=True, blank=True)
