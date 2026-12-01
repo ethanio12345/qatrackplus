@@ -66,3 +66,4 @@ db/
 # Virtual environments and external source
 .poetry-venv/
 src/
+spc_scan_state/
