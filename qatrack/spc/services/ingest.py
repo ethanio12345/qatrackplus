@@ -158,6 +158,15 @@ def ingest_series(series, limit=None):
     ):
         series.last_watermark = max_wc
         series.save(update_fields=["last_watermark", "modified"])
+
+    # Detection: one code path for backfill and incremental (3.7). Derived
+    # series (leaf bank residuals) touched by this ingest are recomputed too;
+    # the nightly pass sweeps everything regardless.
+    from qatrack.spc.services.recompute import recompute_series
+
+    recompute_series(series)
+    for derived in series.derived_series.all():
+        recompute_series(derived)
     return stats
 
 
