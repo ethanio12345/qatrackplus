@@ -1,4 +1,5 @@
 """Unit tests for Phase I baselines (change spc-engine 3.3). Pure-numpy."""
+
 import numpy as np
 
 from qatrack.spc.engine.baselines import (
@@ -9,6 +10,8 @@ from qatrack.spc.engine.baselines import (
     moving_ranges,
     phase_i_baseline,
 )
+
+
 class TestPublishedConstants:
     """Pin the published I-MR constants (ASTM d2, Nelson/Montgomery)."""
 
@@ -38,7 +41,9 @@ class TestStatisticalRecovery:
             values = np.random.default_rng(seed).normal(10.0, 0.5, 200)
             raws.append(float(np.mean(moving_ranges(values))) / D2_TWO_POINT)
         assert abs(float(np.mean(raws)) - 0.5) < 0.05
-        b = phase_i_baseline(list(np.random.default_rng(2).normal(10.0, 0.5, 200)), tier="daily")
+        b = phase_i_baseline(
+            list(np.random.default_rng(2).normal(10.0, 0.5, 200)), tier="daily"
+        )
         assert b["sufficient"]
         assert abs(b["centre"] - 10.0) < 0.05
 
