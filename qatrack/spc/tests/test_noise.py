@@ -1,4 +1,5 @@
 """Unit tests for noise-change detection (change spc-engine 3.6). Pure-numpy."""
+
 import numpy as np
 
 from qatrack.spc.engine.noise import (
@@ -41,7 +42,7 @@ class TestFlag:
 
     def test_symmetric_criterion(self):
         """Clear increases and decreases beyond the threshold flag equally."""
-        assert is_noise_change(0.1, 0.25) == is_noise_change(0.25, 0.1) == True
+        assert is_noise_change(0.1, 0.25) and is_noise_change(0.25, 0.1)
 
 
 class TestSyntheticVarianceIncrease:
@@ -82,7 +83,7 @@ class TestSyntheticVarianceIncrease:
     def test_short_segment_sigma_none_skipped(self):
         rng = np.random.default_rng(55)
         segs = [
-            list(rng.normal(1.0, 0.1, 2)),  # too short for sigma
+            list(rng.normal(1.0, 0.1, 1)),  # too short for sigma (n < 2)
             list(rng.normal(1.0, 0.1, 40)),
         ]
         assert segment_sigmas(segs, tier="daily")[0] is None
