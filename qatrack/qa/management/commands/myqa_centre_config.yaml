@@ -8,9 +8,9 @@
 #
 # Schema:
 #   network_name           Human-readable name for logs and reports.
-#   sites                  Ordered list — first matching `device_prefixes` wins.
+#   sites                  Ordered list - first matching `device_prefixes` wins.
 #                          Used by create_myqa_units to assign Unit.site.
-#   device_classes         Ordered list — first matching `pattern` (Python
+#   device_classes         Ordered list - first matching `pattern` (Python
 #                          re.search, case-sensitive) wins. Provides the
 #                          UnitClass name and UnitType name for new Units.
 #                          Patterns are checked against the myQA
@@ -19,14 +19,14 @@
 #   linac_unit_type_names  UnitType.name strings treated as "linacs" by
 #                          `select_archive_utcs` and `clear_stale_due_dates
 #                          --linacs-only`. Read by reports.qa_selection.
-#   frequency_inference    Optional. Maps frequency slug → list of regex
+#   frequency_inference    Optional. Maps frequency slug -> list of regex
 #                          patterns. When absent, the engine uses the
 #                          default IBA-template-path regexes (\.d, \.m, etc.).
 #
 # Default values below are extracted from create_myqa_units.py (pre-refactor)
 # and reproduce BCHC's behaviour. The only intentional change is for RFT26
 # (unit 9 since 2026-12-01, formerly 437) which is now correctly classified as
-# Treatment LINAC; the pre-refactor number-range rule (435-441 → Safety)
+# Treatment LINAC; the pre-refactor number-range rule (435-441 -> Safety)
 # wrongly classified it as Audit/Safety/Security. See openspec change
 # myqa-centre-config-externalisation (qa-suite-selection delta).
 
@@ -45,16 +45,16 @@ sites:
 
 device_classes:
 
-  # ── Most-specific patterns first (order matters) ───────────────────────
+  # -- Most-specific patterns first (order matters) -----------------------
 
-  # Well Chambers — must be checked before "(F)" field-chamber rule below,
+  # Well Chambers - must be checked before "(F)" field-chamber rule below,
   # because their names start with "CPMCC (F) Well Chamber".
   - pattern: 'Well Chamber'
     unit_class: Well Chamber
     unit_type: Well Chamber
 
   # Brachytherapy afterloaders (Flexitron / HDR). Note: device 206 sits in
-  # the 200-212 "BCHC chamber" range but is an afterloader — caught here
+  # the 200-212 "BCHC chamber" range but is an afterloader - caught here
   # before the BCHC (F) / BCHC (Sec. Std.) rules.
   - pattern: '^(Flexitron|HDR)'
     unit_class: Brachytherapy
@@ -90,7 +90,7 @@ device_classes:
     unit_class: Safety
     unit_type: Audit / Safety / Security
 
-  # Ionisation chambers — split by site + role
+  # Ionisation chambers - split by site + role
   - pattern: '^BCHC \((F|Sec\.?\s*Std)'
     unit_class: Ion Chamber
     unit_type: BCHC Chamber / Electrometer
@@ -117,9 +117,9 @@ device_classes:
     unit_class: DXR
     unit_type: Orthovoltage DXR
 
-  # Treatment linacs — CST/OBK/LA/RFT prefix with a number. Catches RFT26
+  # Treatment linacs - CST/OBK/LA/RFT prefix with a number. Catches RFT26
   # (BCHC's newest linac) which the pre-refactor number-range rule (435-441
-  # → Safety) was misclassifying as Audit/Safety/Security.
+  # -> Safety) was misclassifying as Audit/Safety/Security.
   - pattern: '^(CST|OBK|LA|RFT)\d'
     unit_class: Linac
     unit_type: Treatment LINAC
@@ -156,7 +156,7 @@ linac_unit_type_names:
   - Oncor
   - Primus
 
-# ── Per-unit beam-energy capabilities ────────────────────────────────────────
+# -- Per-unit beam-energy capabilities ----------------------------------------
 #
 # Declares which beam energies each unit actually has. myQA task templates
 # contain conditions for every energy on every machine (e.g. electron
@@ -168,13 +168,13 @@ linac_unit_type_names:
 #   * unit number not listed, or listed with a null value -> unrestricted
 #     (classic behaviour);
 #   * photons: canonical tokens 6X / 6FFF / 10X / 10FFF / 18X. myQA condition
-#     names spell these 6MV/6FFF/10MV/10FFF/18MV — the importer maps MV to X
+#     names spell these 6MV/6FFF/10MV/10FFF/18MV - the importer maps MV to X
 #     automatically, so "6MV" and "6X" are interchangeable here;
 #   * electrons: nominal MeV values (6, 9, 12, 15, 18);
 #   * energy-agnostic electron tests (e.g. "Electron Applicator: A10")
 #     require the unit to have at least one electron energy;
 #   * empty lists = the unit has no beams at all (soft-blocks energy-bearing
-#     imports — used for retired machines).
+#     imports - used for retired machines).
 #
 # Import-time: conditions outside the caps are dropped (import_session logs
 # them as skipped_inapplicable). Historical junk: manage.py
@@ -185,19 +185,19 @@ linac_unit_type_names:
 unit_energy_caps:
   1: {photons: [6X, 6FFF, 10X, 10FFF, 18X], electrons: [6, 9, 12, 15]}   # Coast (CST15)
   2: {photons: [6X, 6FFF, 10X, 10FFF, 18X], electrons: [6, 9, 12, 15]}   # Outback (OBK15)
-  3: {photons: [6X, 6FFF, 10X, 10FFF], electrons: []}                     # LA317 (Ethos) — no electrons
-  4: {photons: [], electrons: []}                                         # LA414 — decommissioned 2026-10 (was 6X/6FFF/10X/10FFF/18X + E6/9/12); historical data only
-  5: {photons: [], electrons: []}                                         # LA512 — retired Jul 2024
-  7: {photons: [6X, 6FFF, 10X, 10FFF], electrons: []}                     # LA524 — no electrons
-  8: {photons: [6X, 6FFF, 10X, 10FFF], electrons: []}                     # LA224 — no electrons
-  9: {photons: [6X, 6FFF, 10X, 10FFF], electrons: [6, 9, 12, 15]}         # RFT26 — no 18X (renumbered 437 -> 9 on 2026-12-01)
+  3: {photons: [6X, 6FFF, 10X, 10FFF], electrons: []}                     # LA317 (Ethos) - no electrons
+  4: {photons: [], electrons: []}                                         # LA414 - decommissioned 2026-10 (was 6X/6FFF/10X/10FFF/18X + E6/9/12); historical data only
+  5: {photons: [], electrons: []}                                         # LA512 - retired Jul 2024
+  7: {photons: [6X, 6FFF, 10X, 10FFF], electrons: []}                     # LA524 - no electrons
+  8: {photons: [6X, 6FFF, 10X, 10FFF], electrons: []}                     # LA224 - no electrons
+  9: {photons: [6X, 6FFF, 10X, 10FFF], electrons: [6, 9, 12, 15]}         # RFT26 - no 18X (renumbered 437 -> 9 on 2026-12-01)
 
-# Condition-name → unit allowlists (complement unit_energy_caps for condition
+# Condition-name -> unit allowlists (complement unit_energy_caps for condition
 # families that carry no MV/MeV token, so the energy classifier can't scope
 # them). Every entry whose `pattern` (re.search) matches a condition name must
 # list the unit number for the condition to be set up/imported for that unit.
 #
-# The kV filter constancy checks (Filter 1/3/5/9 — 75/125/200/300 kV) are
+# The kV filter constancy checks (Filter 1/3/5/9 - 75/125/200/300 kV) are
 # acquired only by the DXR (unit 50); linac myQA task templates list the
 # conditions but the linacs never acquire them, so they must not appear on
 # linac units (decided by physics, Oct 2026).

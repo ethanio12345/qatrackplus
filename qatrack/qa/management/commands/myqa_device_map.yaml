@@ -1,7 +1,7 @@
 # myQA device map: QATrack+ unit number -> myQA RadiationDeviceName(s).
 # Verified against the production myQA database. Devices renamed over
 # time use a list so all name variants map to the same unit.
-# Generated from LINAC_MAP — edit this file, not the Python dict.
+# Generated from LINAC_MAP - edit this file, not the Python dict.
 
 1: CST15 - H192361
 2: OBK15 - H192362

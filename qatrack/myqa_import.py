@@ -67,7 +67,9 @@ _DEVICE_MAP_PATH = os.path.join(
 
 def _load_device_map() -> dict[int, str | list[str]]:
     """Load device mapping from myqa_device_map.yaml."""
-    with open(_DEVICE_MAP_PATH) as f:
+    # encoding="utf-8": Apache's C locale would otherwise decode with ascii
+    # and crash every import at module load time (2026-12-02 outage).
+    with open(_DEVICE_MAP_PATH, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     return {int(k): v for k, v in data.items()}
 
@@ -236,7 +238,7 @@ def _load_centre_config() -> dict[str, Any]:
         return _CENTRE_CONFIG_CACHE
 
     if os.path.exists(_CENTRE_CONFIG_PATH):
-        with open(_CENTRE_CONFIG_PATH) as f:
+        with open(_CENTRE_CONFIG_PATH, encoding="utf-8") as f:
             data = yaml.safe_load(f)
         if not isinstance(data, dict):
             # Empty file or YAML that parses to None/scalar. Treat the same
@@ -559,7 +561,7 @@ def load_name_overrides() -> dict[tuple[str, str], str]:
     """
     if not os.path.exists(_OVERRIDE_PATH):
         return {}
-    with open(_OVERRIDE_PATH) as f:
+    with open(_OVERRIDE_PATH, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     flat: dict[tuple[str, str], str] = {}
     for taskname, conditions in data.items():
