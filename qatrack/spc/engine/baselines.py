@@ -16,6 +16,7 @@ Individuals (I-MR) baseline per segment:
   reports ``sufficient=False`` (the provisional-baseline path, task 3.4,
   handles monitoring across that gap when a predecessor segment exists).
 """
+
 import numpy as np
 
 D2_TWO_POINT = 1.128  # ASTM d2 for n = 2 (unbiased MR -> sigma)
