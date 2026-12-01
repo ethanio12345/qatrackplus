@@ -4,7 +4,7 @@ from django.core.management.base import BaseCommand
 
 from qatrack.qa import models as qa_models
 from qatrack.spc.scope import load_scope, resolve_series_spec
-from qatrack.spc.services.ingest import ensure_series
+from qatrack.spc.services.ingest import ensure_series, series_slug
 
 
 class Command(BaseCommand):
@@ -31,6 +31,7 @@ class Command(BaseCommand):
 
         utcs = qa_models.UnitTestCollection.objects.select_related("unit", "frequency")
         created = updated = untracked = tracked = 0
+        per_area = {}  # area name -> set of distinct series slugs
         for utc in utcs.iterator():
             tests_object = utc.tests_object  # generic FK: TestList or TestListCycle
             if tests_object is None or not isinstance(tests_object, qa_models.TestList):
@@ -46,8 +47,10 @@ class Command(BaseCommand):
                 if wanted_areas and spec.area.name not in wanted_areas:
                     continue
                 tracked += 1
+                per_area.setdefault(spec.area.name, set()).add(
+                    series_slug(utc.unit, membership.test)
+                )
                 if dry:
-                    created += 1
                     continue
                 _, was_created = ensure_series(utc.unit, membership.test, spec)
                 if was_created:
@@ -55,8 +58,12 @@ class Command(BaseCommand):
                 else:
                     updated += 1
 
+        total_distinct = sum(len(slugs) for slugs in per_area.values())
         mode = "would create" if dry else "created"
         self.stdout.write(
             f"spc_sync_series{' (dry-run)' if dry else ''}: {mode}={created} updated={updated} "
-            f"tracked={tracked} untracked={untracked}"
+            f"tracked={tracked} untracked={untracked} distinct_series={total_distinct}"
         )
+        if dry:
+            for name, slugs in sorted(per_area.items()):
+                self.stdout.write(f"  {name:<16} {len(slugs)}")

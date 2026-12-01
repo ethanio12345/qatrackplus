@@ -103,8 +103,12 @@ areas:
         plausibility: {min: -20.0, max: 20.0}
 
   # ------------------------------------------------------------- Monthly linac
+  # "M" prefix catches the canonical "5.Tmt.Linac.Monthly - *" suites and the
+  # legacy "5.Tmt.Linac.M.*" monthly variants, but NOT Yearly/6M/Tank suites
+  # (deliberately out of scope). Standard PSQA per fixed plan = "Monthly -
+  # Standard PSQA".
   - name: monthly_linac
-    list_prefix: "5.Tmt.Linac."   # Monthly Dosimetry/MLC/IGRT/Mechanical/PSQA
+    list_prefix: "5.Tmt.Linac.M"
     tier: monthly
     matchers:
       - name_regex: "Output|Flatness|Symmetry|Penumbra|Inflection|Wedge|Energy|Coincidence|Laser|Winston|Shift|Gamma|MLC|Deviation|Normalisation|Normalization|Distance|Dose Diff|Position"
