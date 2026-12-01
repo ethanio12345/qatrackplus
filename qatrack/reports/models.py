@@ -19,44 +19,38 @@ from qatrack.reports.reports import report_class
 class SavedReport(models.Model):
     id = models.AutoField(primary_key=True, verbose_name=("ID"))
 
-    FORMATS = [('pdf', _l('PDF')), ('xlsx', 'Excel'), ("csv", _l("CSV"))]
-    PAPER_SIZES = [('letter', _l('Letter (8.5" × 11")')), ('a4', _l('A4 (210mm × 297mm)'))]
+    FORMATS = [("pdf", _l("PDF")), ("xlsx", "Excel"), ("csv", _l("CSV"))]
+    PAPER_SIZES = [
+        ("letter", _l('Letter (8.5" × 11")')),
+        ("a4", _l("A4 (210mm × 297mm)")),
+    ]
 
     title = models.CharField(
-        max_length=255, 
-        verbose_name=_l("Title"),
-        help_text=_l("Give your report a descriptive title")
-    )
-    report_type = models.CharField(
         max_length=255,
-        verbose_name=_l("Report type")
+        verbose_name=_l("Title"),
+        help_text=_l("Give your report a descriptive title"),
     )
+    report_type = models.CharField(max_length=255, verbose_name=_l("Report type"))
     report_format = models.CharField(
-        max_length=4, 
-        choices=FORMATS, 
+        max_length=4,
+        choices=FORMATS,
         default=FORMATS[0][0],
-        verbose_name=_l("Report format")
+        verbose_name=_l("Report format"),
     )
     filters = models.JSONField(default=dict)
     include_signature = models.BooleanField(
-        default=False,
-        verbose_name=_l("Include signature")
+        default=False, verbose_name=_l("Include signature")
     )
-    include_logo = models.BooleanField(
-        default=True,
-        verbose_name=_l("Include logo")
-    )
+    include_logo = models.BooleanField(default=True, verbose_name=_l("Include logo"))
     paper_size = models.CharField(
-        max_length=10, 
-        choices=PAPER_SIZES, 
-        default='letter', 
+        max_length=10,
+        choices=PAPER_SIZES,
+        default="letter",
         verbose_name=_l("Paper size"),
-        help_text=_l("Select paper size for PDF reports")
+        help_text=_l("Select paper size for PDF reports"),
     )
     visible_to = models.ManyToManyField(
-        Group, 
-        blank=True,
-        verbose_name=_l("Visible to")
+        Group, blank=True, verbose_name=_l("Visible to")
     )
 
     created = models.DateTimeField(auto_now_add=True)
@@ -98,17 +92,19 @@ class SavedReport(models.Model):
     @property
     def base_opts(self):
         return {
-            'title': self.title,
-            'include_signature': self.include_signature,
-            'include_logo': self.include_logo,
-            'paper_size': self.paper_size,
-            'report_id': self.id,
+            "title": self.title,
+            "include_signature": self.include_signature,
+            "include_logo": self.include_logo,
+            "paper_size": self.paper_size,
+            "report_id": self.id,
         }
 
     def get_report(self, user=None):
         ReportClass = report_class(self.report_type)
         user = user or self.created_by
-        return ReportClass(base_opts=self.base_opts, report_opts=self.filters, user=user)
+        return ReportClass(
+            base_opts=self.base_opts, report_opts=self.filters, user=user
+        )
 
     def get_report_type_display(self):
         return report_class(self.report_type).name
@@ -117,7 +113,6 @@ class SavedReport(models.Model):
         """create in memory file containing rendering of report"""
         report = self.get_report(user)
         return report.render(self.report_format)
-
 
 
 class ReportNote(models.Model):
@@ -149,7 +144,10 @@ class ReportSchedule(RecurrenceFieldMixin, models.Model):
 
     recurrence_field_name = "schedule"
 
-    TIME_CHOICES = [(dt_time(x // 60, x % 60), "%02d:%02d" % (x // 60, x % 60)) for x in range(0, 24 * 60, 15)]
+    TIME_CHOICES = [
+        (dt_time(x // 60, x % 60), "%02d:%02d" % (x // 60, x % 60))
+        for x in range(0, 24 * 60, 15)
+    ]
 
     report = models.OneToOneField(
         SavedReport,
@@ -166,7 +164,7 @@ class ReportSchedule(RecurrenceFieldMixin, models.Model):
     time = models.TimeField(
         verbose_name=_l("Time of day"),
         help_text=_l("Set the time of day this report should be sent (00:00-23:59)"),
-        choices=TIME_CHOICES
+        choices=TIME_CHOICES,
     )
 
     groups = models.ManyToManyField(
@@ -185,8 +183,10 @@ class ReportSchedule(RecurrenceFieldMixin, models.Model):
 
     emails = models.TextField(
         verbose_name=_l("Extra recipient emails"),
-        help_text=_l("Enter a comma separated list of extra emails this report should be sent to"),
-        blank=True
+        help_text=_l(
+            "Enter a comma separated list of extra emails this report should be sent to"
+        ),
+        blank=True,
     )
 
     last_sent = models.DateTimeField(null=True, editable=False)
@@ -222,7 +222,11 @@ class ReportSchedule(RecurrenceFieldMixin, models.Model):
         """Gather recipients that are supposed to recieve this report"""
 
         users = list(self.users.values_list("first_name", "last_name", "email"))
-        users += list(self.groups.values_list("user__first_name", "user__last_name", "user__email"))
+        users += list(
+            self.groups.values_list(
+                "user__first_name", "user__last_name", "user__email"
+            )
+        )
         users += [("", "", e) for e in self.emails.split(",")]
 
         recipients = []

@@ -7,13 +7,13 @@ import qatrack.qatrack_core.fields
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('reports', '0008_auto_20200722_1707'),
+        ("reports", "0008_auto_20200722_1707"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='savedreport',
-            name='filters',
+            model_name="savedreport",
+            name="filters",
             field=qatrack.qatrack_core.fields.JSONField(blank=True),
         ),
     ]

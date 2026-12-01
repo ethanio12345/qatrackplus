@@ -22,7 +22,9 @@ archive system. The archive is built on top of the existing
 
 - **One PDF per selected UTC** (archive) / **one PDF per linac** (daily bundle),
   zipped together, written to the `pdf` folder and mirrored to the network
-  drive `P:\4. Software\QATrackPlus` (`/mnt/oncology_d/Physics Data/4. Software/QATrackPlus`).
+  drive `P:\4. Software\QATrackPlus\Reports\<family>` (`/mnt/oncology_d/Physics
+  Data/4. Software/QATrackPlus/Reports/` — one subfolder per report family,
+  see `MIRROR_SUBDIRS` / `mirror_subdir` in `qa_archive.py`).
 - **Daily bundle is constancy + MPC.** It renders the unit's current Daily
   Constancy Check UTC (output/field-width/flatness/symmetry/energy/center)
   *plus* the unit's active MPC UTCs (`MPC: *`, QCPump suites) through one

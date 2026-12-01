@@ -61,13 +61,41 @@ def mirror_out_dir():
     )
 
 
+# Zip-name prefix -> subfolder under the mirror root. Keeps the physics data
+# drive organised (one folder per report family) instead of dumping every zip
+# in the mirror root.
+MIRROR_SUBDIRS = (
+    ("linac_qa_archive_", "linac_qa_archive"),
+    ("daily_qa_report_", "daily_qa_bundle"),
+    ("qa_compliance_", "compliance"),
+)
+
+
+def mirror_subdir(zip_path):
+    """Subfolder (relative to the mirror root) for this zip's report family.
+
+    Trend zips are named ``{tier}_trends_{label}.zip`` (daily/periodic tiers),
+    so they are matched by suffix rather than prefix. Unrecognised names land
+    in ``misc``.
+    """
+    name = os.path.basename(zip_path)
+    for prefix, subdir in MIRROR_SUBDIRS:
+        if name.startswith(prefix):
+            return subdir
+    if name.endswith("_trends.zip") or "_trends_" in name:
+        return "trends"
+    return "misc"
+
+
 def copy_to_mirror(zip_path, mirror_dir=None):
     """Best-effort copy of a produced zip to the mirror (network) folder.
 
-    Creates the folder if missing. Returns the destination path on success, or
-    ``None`` if the copy failed (e.g. the network drive is unmounted). A failure
-    is non-fatal: the local ``pdf`` copy is the source of truth and the run is
-    still considered successful.
+    Zips land in the mirror root's per-family subfolder (see
+    :func:`mirror_subdir`) so physicists find each report type in a stable
+    place. Creates the folder if missing. Returns the destination path on
+    success, or ``None`` if the copy failed (e.g. the network drive is
+    unmounted). A failure is non-fatal: the local ``pdf`` copy is the source
+    of truth and the run is still considered successful.
     """
     import shutil
 
@@ -75,6 +103,7 @@ def copy_to_mirror(zip_path, mirror_dir=None):
     if not mirror_dir:
         return None
     try:
+        mirror_dir = os.path.join(mirror_dir, "Reports", mirror_subdir(zip_path))
         os.makedirs(mirror_dir, exist_ok=True)
         dest = os.path.join(mirror_dir, os.path.basename(zip_path))
         shutil.copy2(zip_path, dest)

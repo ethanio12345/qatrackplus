@@ -21,13 +21,15 @@ class TestFaultSummaryReport(TestCase):
         ff = rep.get_filter_form()
         resp = rep.filter_form_valid(ff)
         assert resp is False
-        assert '__all__' in ff.errors and "Please reduce" in ff.errors['__all__'][0]
+        assert "__all__" in ff.errors and "Please reduce" in ff.errors["__all__"][0]
 
     def test_get_queryset(self):
-        assert faults.FaultSummaryReport().get_queryset().model._meta.model_name == "fault"
+        assert (
+            faults.FaultSummaryReport().get_queryset().model._meta.model_name == "fault"
+        )
 
     def test_get_filename(self):
-        assert faults.FaultSummaryReport().get_filename('pdf') == 'fault-summary.pdf'
+        assert faults.FaultSummaryReport().get_filename("pdf") == "fault-summary.pdf"
 
     def test_get_review_status_details(self):
         details = faults.FaultSummaryReport().get_review_status_details("")
@@ -41,12 +43,12 @@ class TestFaultSummaryReport(TestCase):
         site = USite.objects.create(name="site")
         unit = utils.create_unit(site=site)
         units = faults.FaultSummaryReport().get_unit_details([unit.pk])
-        assert units == ('Unit(s)', '%s - %s' % (unit.site.name, unit.name))
+        assert units == ("Unit(s)", "%s - %s" % (unit.site.name, unit.name))
 
     def test_get_unit__site_details(self):
         site = USite.objects.create(name="site")
-        sites = faults.FaultSummaryReport().get_unit__site_details([site, 'null'])
-        assert sites == ('Site(s)', 'site, Other')
+        sites = faults.FaultSummaryReport().get_unit__site_details([site, "null"])
+        assert sites == ("Site(s)", "site, Other")
 
     def test_get_faults_for_site(self):
         site = USite.objects.create(name="site")
@@ -99,42 +101,44 @@ class TestFaultSummaryReport(TestCase):
             user=fault_rev.reviewed_by,
             content_object=fault_rev.fault,
             comment="comment",
-            site=get_current_site(None)
+            site=get_current_site(None),
         )
         comment.save()
 
-        rep = faults.FaultSummaryReport(report_opts={'review_status': "reviewed"})
+        rep = faults.FaultSummaryReport(report_opts={"review_status": "reviewed"})
         rep.report_format = "csv"
         context = rep.get_context()
         table = rep.to_table(context)
 
-        header_row = table.index([
-            _("Fault ID"),
-            _("Occurred"),
-            _("Site"),
-            _("Unit"),
-            _("Fault Type"),
-            _("Modality"),
-            _("Link"),
-        ])
+        header_row = table.index(
+            [
+                _("Fault ID"),
+                _("Occurred"),
+                _("Site"),
+                _("Unit"),
+                _("Fault Type"),
+                _("Modality"),
+                _("Link"),
+            ]
+        )
         # should be one fault after header
-        assert len(table[header_row + 1:]) == 1
+        assert len(table[header_row + 1 :]) == 1
 
     def test_unreviewed_filter(self):
 
         site = USite.objects.create(name="site")
         unit1 = utils.create_unit(site=site)
         fault_utils.create_fault(unit=unit1)
-        rep = faults.FaultSummaryReport(report_opts={'review_status': "unreviewed"})
+        rep = faults.FaultSummaryReport(report_opts={"review_status": "unreviewed"})
         rep.report_format = "csv"
         context = rep.get_context()
-        assert len(context['sites_data'][0][1]) == 1
+        assert len(context["sites_data"][0][1]) == 1
 
 
 class TestFaultDetailsReport(TestCase):
 
     def test_get_filename(self):
-        assert faults.FaultDetailsReport().get_filename('pdf') == 'fault-details.pdf'
+        assert faults.FaultDetailsReport().get_filename("pdf") == "fault-details.pdf"
 
     def test_generate_html(self):
 
@@ -169,38 +173,40 @@ class TestFaultDetailsReport(TestCase):
             user=user,
             content_object=fault2,
             comment="comment",
-            site=get_current_site(None)
+            site=get_current_site(None),
         )
         comment.save()
 
-        rep = faults.FaultDetailsReport(report_opts={'review_status': 'unreviewed'})
+        rep = faults.FaultDetailsReport(report_opts={"review_status": "unreviewed"})
         rep.report_format = "csv"
         context = rep.get_context()
         table = rep.to_table(context)
 
-        header_row = table.index([
-            _("Fault ID"),
-            _("Occurred"),
-            _("Site"),
-            _("Unit"),
-            _("Fault Type"),
-            _("Modality"),
-            _("Created By"),
-            _("Created Date"),
-            _("Modified By"),
-            _("Modified Date"),
-            _("Reviewed By"),
-            _("Reviewed Date"),
-            _("Related Service Events"),
-            _("Link"),
-        ])
+        header_row = table.index(
+            [
+                _("Fault ID"),
+                _("Occurred"),
+                _("Site"),
+                _("Unit"),
+                _("Fault Type"),
+                _("Modality"),
+                _("Created By"),
+                _("Created Date"),
+                _("Modified By"),
+                _("Modified Date"),
+                _("Reviewed By"),
+                _("Reviewed Date"),
+                _("Related Service Events"),
+                _("Link"),
+            ]
+        )
         # should be three faults after header
-        assert len(table[header_row + 1:]) == 2
+        assert len(table[header_row + 1 :]) == 2
 
     def test_reviewed_filter(self):
 
         fault_utils.create_fault_review()
-        rep = faults.FaultDetailsReport(report_opts={'review_status': "reviewed"})
+        rep = faults.FaultDetailsReport(report_opts={"review_status": "reviewed"})
         rep.report_format = "csv"
         context = rep.get_context()
-        assert len(context['sites_data'][0][1]) == 1
+        assert len(context["sites_data"][0][1]) == 1

@@ -33,15 +33,20 @@ class RelativeDateRangeField(forms.fields.CharField):
             is_dashed_format = val.count("-") == 5
             if is_dashed_format:
                 explode = val.split("-")
-                start = '-'.join(explode[:3])
-                end = '-'.join(explode[3:])
+                start = "-".join(explode[:3])
+                end = "-".join(explode[3:])
             else:
                 start, end = (x.strip() for x in val.split("-"))
             tz = timezone.get_current_timezone()
             start = dateutil.parser.parse(start).replace(tzinfo=tz)
-            end = dateutil.parser.parse(end).replace(hour=23, minute=59, second=59, tzinfo=tz)
+            end = dateutil.parser.parse(end).replace(
+                hour=23, minute=59, second=59, tzinfo=tz
+            )
         except:  # noqa: E722
-            raise forms.ValidationError(_("Format must be a range e.g. 01 Jan 2000 - 01 Feb 2000"), code="invalid")
+            raise forms.ValidationError(
+                _("Format must be a range e.g. 01 Jan 2000 - 01 Feb 2000"),
+                code="invalid",
+            )
 
         return start, end
 
@@ -63,7 +68,9 @@ class RelativeDateRangeFilter(django_filters.CharFilter):
             start_date, end_date = value
 
         fn = self.field_name
-        qs = qs.filter(**{"%s__gte" % fn: start_date}).filter(**{"%s__lte" % fn: end_date})
+        qs = qs.filter(**{"%s__gte" % fn: start_date}).filter(
+            **{"%s__lte" % fn: end_date}
+        )
         return qs.distinct() if self.distinct else qs
 
 
@@ -95,12 +102,16 @@ class TestListInstanceFilter(BaseReportFilterSet):
         label=_l("Site"),
         null_label=_l("Other"),
         queryset=umodels.Site.objects.all(),
-        help_text=_l("Use this filter to limit report to one or more sites (leave blank to include all sites)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more sites (leave blank to include all sites)"
+        ),
     )
 
     unit_test_collection__unit = django_filters.filters.MultipleChoiceFilter(
         label=_l("Unit"),
-        help_text=_l("Use this filter to limit report to one or more units (leave blank to include all units)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more units (leave blank to include all units)"
+        ),
     )
 
     unit_test_collection__frequency = django_filters.filters.ModelMultipleChoiceFilter(
@@ -126,16 +137,18 @@ class TestListInstanceFilter(BaseReportFilterSet):
             "work_completed",
             "unit_test_collection__unit__site",
             "unit_test_collection__unit",
-            'unit_test_collection__frequency',
-            'unit_test_collection__assigned_to',
+            "unit_test_collection__frequency",
+            "unit_test_collection__assigned_to",
         ]
 
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
 
-        self.form.fields['work_completed'].widget.attrs['class'] = "pastdate"
-        self.form.fields['unit_test_collection__unit'].choices = unit_site_unit_type_choices()
+        self.form.fields["work_completed"].widget.attrs["class"] = "pastdate"
+        self.form.fields["unit_test_collection__unit"].choices = (
+            unit_site_unit_type_choices()
+        )
 
 
 class TestListInstanceByUTCFilter(BaseReportFilterSet):
@@ -162,8 +175,8 @@ class TestListInstanceByUTCFilter(BaseReportFilterSet):
 
         super().__init__(*args, **kwargs)
 
-        self.form.fields['work_completed'].widget.attrs['class'] = "pastdate"
-        self.form.fields['unit_test_collection'].choices = utc_choices()
+        self.form.fields["work_completed"].widget.attrs["class"] = "pastdate"
+        self.form.fields["unit_test_collection"].choices = utc_choices()
 
 
 class UnitTestCollectionFilter(BaseReportFilterSet):
@@ -171,19 +184,25 @@ class UnitTestCollectionFilter(BaseReportFilterSet):
     assigned_to = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Assigned To"),
         queryset=models.Group.objects.order_by("name"),
-        help_text=_l("Use this filter to limit report to one or more groups (leave blank to include all groups)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more groups (leave blank to include all groups)"
+        ),
     )
 
     unit__site = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Site"),
         null_label=_l("Other"),
         queryset=umodels.Site.objects.all(),
-        help_text=_l("Use this filter to limit report to one or more sites (leave blank to include all sites)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more sites (leave blank to include all sites)"
+        ),
     )
 
     unit = django_filters.filters.MultipleChoiceFilter(
         label=_l("Unit"),
-        help_text=_l("Use this filter to limit report to one or more units (leave blank to include all units)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more units (leave blank to include all units)"
+        ),
     )
 
     frequency = django_filters.filters.ModelMultipleChoiceFilter(
@@ -197,8 +216,10 @@ class UnitTestCollectionFilter(BaseReportFilterSet):
 
     active = django_filters.filters.BooleanFilter(
         label=_l("Active"),
-        help_text=_l("Select whether you want to include assignments which are Active, Inactive, or Both"),
-        initial='2',
+        help_text=_l(
+            "Select whether you want to include assignments which are Active, Inactive, or Both"
+        ),
+        initial="2",
     )
 
     class Meta:
@@ -209,11 +230,11 @@ class UnitTestCollectionFilter(BaseReportFilterSet):
 
         super().__init__(*args, **kwargs)
 
-        self.form.fields['unit'].choices = unit_site_unit_type_choices()
-        self.form.fields['active'].widget.choices = (
-            ('1', _('Both')),
-            ('2', _('Yes')),
-            ('3', _('No')),
+        self.form.fields["unit"].choices = unit_site_unit_type_choices()
+        self.form.fields["active"].widget.choices = (
+            ("1", _("Both")),
+            ("2", _("Yes")),
+            ("3", _("No")),
         )
 
     def filter_queryset(self, queryset):
@@ -221,7 +242,7 @@ class UnitTestCollectionFilter(BaseReportFilterSet):
 
         # don't let the default filtering filter by active since we'll do it
         # ourselves below
-        active = self.form.cleaned_data.pop('active', None)
+        active = self.form.cleaned_data.pop("active", None)
 
         qs = super().filter_queryset(queryset)
 
@@ -244,7 +265,9 @@ class AssignedQCDetailsFilter(UnitTestCollectionFilter):
         ],
         required=True,
         initial="both",
-        help_text=_l("Select whether you want to include tests with a Reference or Tolerance Set, Not Set, or Both"),
+        help_text=_l(
+            "Select whether you want to include tests with a Reference or Tolerance Set, Not Set, or Both"
+        ),
     )
 
     class Meta:
@@ -260,8 +283,10 @@ class UnitTestCollectionFilterDetailsMixin:
 
     def get_unit_details(self, val):
         units = models.Unit.objects.select_related("site").filter(pk__in=val)
-        units = ('%s - %s' % (u.site.name if u.site else _("Other"), u.name) for u in units)
-        return ("Unit(s)", ', '.join(units))
+        units = (
+            "%s - %s" % (u.site.name if u.site else _("Other"), u.name) for u in units
+        )
+        return ("Unit(s)", ", ".join(units))
 
     def get_frequency_details(self, val):
         freqs = [x.name if x != "null" else "Ad Hoc" for x in val]
@@ -283,12 +308,14 @@ class ServiceEventScheduleFilterDetailsMixin:
 
     def get_unit_service_area__unit_details(self, val):
         units = models.Unit.objects.select_related("site").filter(pk__in=val)
-        units = ('%s - %s' % (u.site.name if u.site else _("Other"), u.name) for u in units)
-        return ("Unit(s)", ', '.join(units))
+        units = (
+            "%s - %s" % (u.site.name if u.site else _("Other"), u.name) for u in units
+        )
+        return ("Unit(s)", ", ".join(units))
 
     def get_unit_service_area__service_area_details(self, val):
         service_areas = [sa.name for sa in val]
-        return ("Service Area(s)", ', '.join(service_areas))
+        return ("Service Area(s)", ", ".join(service_areas))
 
     def get_frequency_details(self, val):
         freqs = [x.name if x != "null" else "Ad Hoc" for x in val]
@@ -312,19 +339,25 @@ class UnitTestCollectionSchedulingFilter(BaseReportFilterSet):
     assigned_to = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Assigned To"),
         queryset=models.Group.objects.order_by("name"),
-        help_text=_l("Use this filter to limit report to one or more groups (leave blank to include all groups)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more groups (leave blank to include all groups)"
+        ),
     )
 
     unit__site = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Site"),
         null_label=_l("Other"),
         queryset=umodels.Site.objects.all(),
-        help_text=_l("Use this filter to limit report to one or more sites (leave blank to include all sites)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more sites (leave blank to include all sites)"
+        ),
     )
 
     unit = django_filters.filters.MultipleChoiceFilter(
         label=_l("Unit"),
-        help_text=_l("Use this filter to limit report to one or more units (leave blank to include all units)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more units (leave blank to include all units)"
+        ),
     )
 
     frequency = django_filters.filters.ModelMultipleChoiceFilter(
@@ -338,8 +371,10 @@ class UnitTestCollectionSchedulingFilter(BaseReportFilterSet):
 
     active = django_filters.filters.BooleanFilter(
         label=_l("Active"),
-        help_text=_l("Select whether you want to include assignments which are Active, Inactive, or Both"),
-        initial='2',
+        help_text=_l(
+            "Select whether you want to include assignments which are Active, Inactive, or Both"
+        ),
+        initial="2",
     )
 
     class Meta:
@@ -350,12 +385,12 @@ class UnitTestCollectionSchedulingFilter(BaseReportFilterSet):
 
         super().__init__(*args, **kwargs)
 
-        self.form.fields['due_date'].widget.attrs['class'] = "futuredate"
-        self.form.fields['unit'].choices = unit_site_unit_type_choices()
-        self.form.fields['active'].widget.choices = (
-            ('1', _('Both')),
-            ('2', _('Yes')),
-            ('3', _('No')),
+        self.form.fields["due_date"].widget.attrs["class"] = "futuredate"
+        self.form.fields["unit"].choices = unit_site_unit_type_choices()
+        self.form.fields["active"].widget.choices = (
+            ("1", _("Both")),
+            ("2", _("Yes")),
+            ("3", _("No")),
         )
 
     def filter_queryset(self, queryset):
@@ -363,7 +398,7 @@ class UnitTestCollectionSchedulingFilter(BaseReportFilterSet):
 
         # don't let the default filtering filter by active since we'll do it
         # ourselves below
-        active = self.form.cleaned_data.pop('active', None)
+        active = self.form.cleaned_data.pop("active", None)
 
         qs = super().filter_queryset(queryset)
 
@@ -392,12 +427,16 @@ class TestDataFilter(BaseReportFilterSet):
         label=_l("Site"),
         null_label=_l("Other"),
         queryset=umodels.Site.objects.all(),
-        help_text=_l("Use this filter to limit report to one or more sites (leave blank to include all sites)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more sites (leave blank to include all sites)"
+        ),
     )
 
     unit_test_info__unit = django_filters.filters.MultipleChoiceFilter(
         label=_l("Unit"),
-        help_text=_l("Use this filter to limit report to one or more units (leave blank to include all units)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more units (leave blank to include all units)"
+        ),
     )
 
     organization = django_filters.filters.ChoiceFilter(
@@ -423,17 +462,21 @@ class TestDataFilter(BaseReportFilterSet):
 
         super().__init__(*args, **kwargs)
 
-        self.form.fields['test_list_instance__work_completed'].widget.attrs['class'] = "pastdate"
-        self.form.fields['test_list_instance__work_completed'].initial = "Last 365 days"
-        self.form.fields['unit_test_info__unit'].choices = unit_site_unit_type_choices()
-        self.form.fields['unit_test_info__test'].choices = test_category_choices()
+        self.form.fields["test_list_instance__work_completed"].widget.attrs[
+            "class"
+        ] = "pastdate"
+        self.form.fields["test_list_instance__work_completed"].initial = "Last 365 days"
+        self.form.fields["unit_test_info__unit"].choices = unit_site_unit_type_choices()
+        self.form.fields["unit_test_info__test"].choices = test_category_choices()
 
 
 def test_category_choices():
     tests = []
-    qs = models.Test.objects.values("category__name", "pk", "name").order_by("category__name", "name")
-    for g, ts in groupby(qs, lambda v: v['category__name']):
-        tests.append((g, [(t['pk'], t['name']) for t in ts]))
+    qs = models.Test.objects.values("category__name", "pk", "name").order_by(
+        "category__name", "name"
+    )
+    for g, ts in groupby(qs, lambda v: v["category__name"]):
+        tests.append((g, [(t["pk"], t["name"]) for t in ts]))
     return tests
 
 
@@ -448,12 +491,16 @@ class BaseServiceEventFilter(BaseReportFilterSet):
         label=_l("Site"),
         null_label=_l("Other"),
         queryset=umodels.Site.objects.all(),
-        help_text=_l("Use this filter to limit report to one or more sites (leave blank to include sites)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more sites (leave blank to include sites)"
+        ),
     )
 
     unit_service_area__unit = django_filters.filters.MultipleChoiceFilter(
         label=_l("Unit"),
-        help_text=_l("Use this filter to limit report to one or more units (leave blank to include all units)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more units (leave blank to include all units)"
+        ),
     )
 
     unit_service_area__service_area = django_filters.filters.ModelMultipleChoiceFilter(
@@ -474,22 +521,31 @@ class BaseServiceEventFilter(BaseReportFilterSet):
 
     class Meta:
         model = sl_models.ServiceEvent
-        fields = ["datetime_service", "unit_service_area__unit__site", "unit_service_area__unit", "service_type"]
+        fields = [
+            "datetime_service",
+            "unit_service_area__unit__site",
+            "unit_service_area__unit",
+            "service_type",
+        ]
 
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
 
-        self.form.fields['unit_service_area__unit'].choices = unit_site_unit_type_choices(serviceable_only=True)
-        self.form.fields['datetime_service'].widget.attrs['class'] = "pastdate"
-        self.form.fields['datetime_service'].initial = "Last 365 days"
+        self.form.fields["unit_service_area__unit"].choices = (
+            unit_site_unit_type_choices(serviceable_only=True)
+        )
+        self.form.fields["datetime_service"].widget.attrs["class"] = "pastdate"
+        self.form.fields["datetime_service"].initial = "Last 365 days"
 
 
 class ServiceEventSummaryFilter(BaseServiceEventFilter):
 
     include_description = NonNullBooleanFilter(
         label=_l("Include Description"),
-        help_text=_l("Uncheck if you don't want to include Problem & Work descriptions in this report"),
+        help_text=_l(
+            "Uncheck if you don't want to include Problem & Work descriptions in this report"
+        ),
         initial=True,
     )
 
@@ -504,19 +560,25 @@ class ScheduledServiceEventFilter(BaseReportFilterSet):
     assigned_to = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Assigned To"),
         queryset=models.Group.objects.order_by("name"),
-        help_text=_l("Use this filter to limit report to one or more groups (leave blank to include all groups)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more groups (leave blank to include all groups)"
+        ),
     )
 
     unit_service_area__unit__site = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Site"),
         null_label=_l("Other"),
         queryset=umodels.Site.objects.all(),
-        help_text=_l("Use this filter to limit report to one or more sites (leave blank to include all sites)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more sites (leave blank to include all sites)"
+        ),
     )
 
     unit_service_area__unit = django_filters.filters.MultipleChoiceFilter(
         label=_l("Unit"),
-        help_text=_l("Use this filter to limit report to one or more units (leave blank to include all units)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more units (leave blank to include all units)"
+        ),
     )
 
     unit_service_area__service_area = django_filters.filters.ModelMultipleChoiceFilter(
@@ -530,38 +592,51 @@ class ScheduledServiceEventFilter(BaseReportFilterSet):
     service_event_template = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Service Event Template"),
         queryset=sl_models.ServiceEventTemplate.objects.all(),
-        help_text=_l("Use this filter to limit report to one or more Service Event Templates"),
+        help_text=_l(
+            "Use this filter to limit report to one or more Service Event Templates"
+        ),
     )
 
     frequency = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Frequency"),
         queryset=models.Frequency.objects.all(),
         null_label=_l("Ad Hoc"),
-        help_text=_l("Use this filter to limit report to one or more frequencies (leave blank to include all units)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more frequencies (leave blank to include all units)"
+        ),
     )
 
     active = django_filters.filters.BooleanFilter(
         label=_l("Active"),
-        help_text=_l("Select whether you want to include assignments which are Active, Inactive, or Both"),
-        initial='2',
+        help_text=_l(
+            "Select whether you want to include assignments which are Active, Inactive, or Both"
+        ),
+        initial="2",
     )
 
     class Meta:
         model = sl_models.ServiceEventSchedule
         fields = [
-            "unit_service_area__unit__site", "unit_service_area__unit", "unit_service_area__service_area",
-            "service_event_template", "frequency", "assigned_to", "active"
+            "unit_service_area__unit__site",
+            "unit_service_area__unit",
+            "unit_service_area__service_area",
+            "service_event_template",
+            "frequency",
+            "assigned_to",
+            "active",
         ]
 
     def __init__(self, *args, **kwargs):
 
         super().__init__(*args, **kwargs)
 
-        self.form.fields['unit_service_area__unit'].choices = unit_site_unit_type_choices()
-        self.form.fields['active'].widget.choices = (
-            ('1', _('Both')),
-            ('2', _('Yes')),
-            ('3', _('No')),
+        self.form.fields["unit_service_area__unit"].choices = (
+            unit_site_unit_type_choices()
+        )
+        self.form.fields["active"].widget.choices = (
+            ("1", _("Both")),
+            ("2", _("Yes")),
+            ("3", _("No")),
         )
 
     def filter_queryset(self, queryset):
@@ -569,7 +644,7 @@ class ScheduledServiceEventFilter(BaseReportFilterSet):
 
         # don't let the default filtering filter by active since we'll do it
         # ourselves below
-        active = self.form.cleaned_data.pop('active', None)
+        active = self.form.cleaned_data.pop("active", None)
 
         qs = super().filter_queryset(queryset)
 
@@ -583,6 +658,7 @@ class ScheduledServiceEventFilter(BaseReportFilterSet):
 
 class ServiceEventSchedulingFilter(BaseReportFilterSet):
     """Service Event Schedule equivalent of UnitTestCollectionSchedulingFilter"""
+
     due_date = RelativeDateRangeFilter(
         label=_l("Time Period"),
         help_text=_l("Dates to include scheduled QA data from"),
@@ -590,20 +666,26 @@ class ServiceEventSchedulingFilter(BaseReportFilterSet):
     assigned_to = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Assigned To"),
         queryset=models.Group.objects.order_by("name"),
-        help_text=_l("Use this filter to limit report to one or more groups (leave blank to include all groups)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more groups (leave blank to include all groups)"
+        ),
     )
     unit_service_area__unit__site = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Site"),
         queryset=umodels.Site.objects.all(),
-        help_text=_l("Use this filter to limit report to one or more sites (leave blank to include all sites)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more sites (leave blank to include all sites)"
+        ),
     )
     unit_service_area__unit = django_filters.filters.MultipleChoiceFilter(
         label=_l("Unit"),
-        help_text=_l("Use this filter to limit report to one or more units (leave blank to include all units)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more units (leave blank to include all units)"
+        ),
     )
     frequency = django_filters.filters.ModelMultipleChoiceFilter(
         label=_l("Frequency"),
-        queryset=models.Frequency.objects.order_by('nominal_interval'),
+        queryset=models.Frequency.objects.order_by("nominal_interval"),
         null_label=_l("Ad Hoc"),
         help_text=_l(
             "Use this filter to limit report to one or more frequencies (leave blank to include all frequencies)"
@@ -611,29 +693,39 @@ class ServiceEventSchedulingFilter(BaseReportFilterSet):
     )
     active = django_filters.filters.BooleanFilter(
         label=_l("Active"),
-        help_text=_l("Select whether you want to include assignments which are Active, Inactive, or Both"),
-        initial='2',
+        help_text=_l(
+            "Select whether you want to include assignments which are Active, Inactive, or Both"
+        ),
+        initial="2",
     )
 
     class Meta:
         model = sl_models.ServiceEventSchedule
-        fields = ["due_date", "assigned_to", "unit_service_area__unit__site", "unit_service_area__unit", "frequency"]
+        fields = [
+            "due_date",
+            "assigned_to",
+            "unit_service_area__unit__site",
+            "unit_service_area__unit",
+            "frequency",
+        ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.form.fields['due_date'].widget.attrs['class'] = "futuredate"
-        self.form.fields['unit_service_area__unit'].choices = unit_site_unit_type_choices()
-        self.form.fields['active'].widget.choices = (
-            ('1', _('Both')),
-            ('2', _('Yes')),
-            ('3', _('No')),
+        self.form.fields["due_date"].widget.attrs["class"] = "futuredate"
+        self.form.fields["unit_service_area__unit"].choices = (
+            unit_site_unit_type_choices()
+        )
+        self.form.fields["active"].widget.choices = (
+            ("1", _("Both")),
+            ("2", _("Yes")),
+            ("3", _("No")),
         )
 
     def filter_queryset(self, queryset):
         """Perform extra active filtering based on Unit active flag in addition to UTC active flag"""
         # don't let the default filtering filter by active since we'll do it
         # ourselves below
-        active = self.form.cleaned_data.pop('active', None)
+        active = self.form.cleaned_data.pop("active", None)
         qs = super().filter_queryset(queryset)
         # note active can be None (Both), False (Inactive), or True (Active Only)
         if active is True:
@@ -654,12 +746,16 @@ class BaseFaultFilter(BaseReportFilterSet):
         label=_l("Site"),
         null_label=_l("Other"),
         queryset=umodels.Site.objects.all(),
-        help_text=_l("Use this filter to limit report to one or more sites (leave blank to include all sites)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more sites (leave blank to include all sites)"
+        ),
     )
 
     unit = django_filters.filters.MultipleChoiceFilter(
         label=_l("Unit"),
-        help_text=_l("Use this filter to limit report to one or more units (leave blank to include all units)"),
+        help_text=_l(
+            "Use this filter to limit report to one or more units (leave blank to include all units)"
+        ),
     )
 
     modality = django_filters.filters.ModelMultipleChoiceFilter(
@@ -690,9 +786,9 @@ class BaseFaultFilter(BaseReportFilterSet):
 
         super().__init__(*args, **kwargs)
 
-        self.form.fields['unit'].choices = unit_site_unit_type_choices()
-        self.form.fields['occurred'].widget.attrs['class'] = "pastdate"
-        self.form.fields['occurred'].initial = "Last 365 days"
+        self.form.fields["unit"].choices = unit_site_unit_type_choices()
+        self.form.fields["occurred"].widget.attrs["class"] = "pastdate"
+        self.form.fields["occurred"].initial = "Last 365 days"
 
 
 class FaultSummaryFilter(BaseFaultFilter):

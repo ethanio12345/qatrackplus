@@ -295,11 +295,13 @@ uv run python manage.py setup_qa_report_schedules --email-group physicists    # 
 ### Output + mirror
 
 By default zips are written to the `pdf` folder (`<repo>/pdf`, overridable via
-`QA_REPORTS_OUT_DIR`) and **also copied** to the network drive
-`/mnt/oncology_d/Physics Data/4. Software/QATrackPlus` (Windows
-`P:\4. Software\QATrackPlus`) so physicists can retrieve them without logging
-into the server. The mirror copy is best-effort (non-fatal if the drive is
-unmounted); override or disable via the `QA_REPORTS_MIRROR_DIR` setting.
+`QA_REPORTS_OUT_DIR`) and **also copied** to the network drive under
+`/mnt/oncology_d/Physics Data/4. Software/QATrackPlus/Reports/<family>`
+(Windows `P:\4. Software\QATrackPlus\Reports\<family>` — one subfolder per
+report family, routed by `mirror_subdir`) so physicists can retrieve them
+without logging into the server. The mirror copy is best-effort (non-fatal if
+the drive is unmounted); override or disable via the `QA_REPORTS_MIRROR_DIR`
+setting.
 
 ### Scheduling
 
@@ -352,10 +354,23 @@ Requires the `croniter` dependency for cron schedules.
 
 All produced artifacts (PDFs, report zips, query CSVs, operational logs) are
 mirrored to the physics data drive so physicists can retrieve them without
-logging into the server: `pdf/` →
-`/mnt/oncology_d/Physics Data/4. Software/QATrackPlus/Reports/pdf/` and
-`~/qcpump-runner/*.log` → `.../Reports/logs/`, alongside `.../Backups/`.
-Mechanism: report packages also copy at write time (`copy_to_mirror`), and
-`mirror_artifacts.sh` (cron daily 04:00, after backup.sh) rsyncs `pdf/` as a
-catch-all — drop any query/export output into `pdf/` and it reaches the drive
-within a day. Best-effort; non-fatal when the drive is unmounted.
+logging into the server. Layout under
+`/mnt/oncology_d/Physics Data/4. Software/QATrackPlus/`:
+
+| Mirror path | Contents |
+|---|---|
+| `Reports/linac_qa_archive/` | monthly linac QA archive zips |
+| `Reports/daily_qa_bundle/` | daily QA (constancy + MPC) report zips |
+| `Reports/trends/` | daily/periodic trend zips |
+| `Reports/compliance/` | QA compliance zips |
+| `Reports/pdf/` | catch-all mirror of the repo `pdf/` folder (query CSVs, run logs, ad-hoc exports) |
+| `Reports/logs/` | qcpump-runner operational logs |
+| `Backups/` | DB backups (backup.sh rotation) |
+
+Mechanism: report zips copy at write time via `copy_to_mirror`, which routes
+by zip-name prefix into the matching `Reports/` subfolder (`mirror_subdir` in
+`qatrack/reports/qa_archive.py`), and `mirror_artifacts.sh` (cron daily 04:00,
+after backup.sh) rsyncs `pdf/` as a catch-all — drop any query/export output
+into `pdf/` and it reaches the drive within a day. Best-effort; non-fatal when
+the drive is unmounted. Historical zips from the drive root have been moved
+into `Reports/` (byte-verified); only non-report software zips remain in root.

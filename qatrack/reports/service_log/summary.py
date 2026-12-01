@@ -30,9 +30,10 @@ class ServiceEventReportMixin:
         nse = self.filter_set.qs.count()
         if nse > self.MAX_SES:
             filter_form.add_error(
-                "__all__", "This report can only be generated with %d or fewer Service Events"
+                "__all__",
+                "This report can only be generated with %d or fewer Service Events"
                 " Your filters are including %d. Please reduce the "
-                "number of Service Events." % (self.MAX_SES, nse)
+                "number of Service Events." % (self.MAX_SES, nse),
             )
 
         return filter_form.is_valid()
@@ -40,54 +41,67 @@ class ServiceEventReportMixin:
     def get_unit_service_area__unit_details(self, val):
         units = umodels.Unit.objects.filter(pk__in=val).select_related("site")
         return (
-            "Unit(s)", ', '.join("%s%s" % ("%s - " % unit.site.name if unit.site else "", unit.name) for unit in units)
+            "Unit(s)",
+            ", ".join(
+                "%s%s" % ("%s - " % unit.site.name if unit.site else "", unit.name)
+                for unit in units
+            ),
         )
 
     def get_unit_service_area__unit__site_details(self, sites):
-        return ("Site(s)", (', '.join(s.name if s != 'null' else _("Other") for s in sites)).strip(", "))
+        return (
+            "Site(s)",
+            (", ".join(s.name if s != "null" else _("Other") for s in sites)).strip(
+                ", "
+            ),
+        )
 
     def get_ses_for_site(self, qs, site):
         """Get Test List Instances from filtered queryset for input site"""
 
         ses = qs.filter(unit_service_area__unit__site=site)
 
-        ses = ses.order_by(
-            "unit_service_area__unit__%s" % settings.ORDER_UNITS_BY,
-            "datetime_service",
-        ).select_related(
-            "unit_service_area__service_area",
-            "test_list_instance_initiated_by",
-            "test_list_instance_initiated_by__test_list",
-            "user_created_by",
-            "user_modified_by",
-            "service_status",
-            "service_type",
-        ).prefetch_related(
-            "attachment_set",
-            "returntoserviceqa_set__test_list_instance",
-            Prefetch(
-                "returntoserviceqa_set__test_list_instance__unit_test_collection",
-                queryset=qa_models.UnitTestCollection.objects.order_by("name"),
-            ),
-            Prefetch(
-                "partused_set__part",
-                queryset=part_models.Part.objects.order_by("name"),
-            ),
-            "partused_set__from_storage",
-            Prefetch(
-                "grouplinkerinstance_set",
-                queryset=models.GroupLinkerInstance.objects.order_by(
-                    "group_linker__name",
-                    "user__username",
-                ).select_related(
-                    "group_linker",
-                    "user",
+        ses = (
+            ses.order_by(
+                "unit_service_area__unit__%s" % settings.ORDER_UNITS_BY,
+                "datetime_service",
+            )
+            .select_related(
+                "unit_service_area__service_area",
+                "test_list_instance_initiated_by",
+                "test_list_instance_initiated_by__test_list",
+                "user_created_by",
+                "user_modified_by",
+                "service_status",
+                "service_type",
+            )
+            .prefetch_related(
+                "attachment_set",
+                "returntoserviceqa_set__test_list_instance",
+                Prefetch(
+                    "returntoserviceqa_set__test_list_instance__unit_test_collection",
+                    queryset=qa_models.UnitTestCollection.objects.order_by("name"),
                 ),
-            ),
-            "hours_set",
-            "hours_set__user",
-            "hours_set__third_party",
-            "hours_set__third_party__vendor",
+                Prefetch(
+                    "partused_set__part",
+                    queryset=part_models.Part.objects.order_by("name"),
+                ),
+                "partused_set__from_storage",
+                Prefetch(
+                    "grouplinkerinstance_set",
+                    queryset=models.GroupLinkerInstance.objects.order_by(
+                        "group_linker__name",
+                        "user__username",
+                    ).select_related(
+                        "group_linker",
+                        "user",
+                    ),
+                ),
+                "hours_set",
+                "hours_set__user",
+                "hours_set__third_party",
+                "hours_set__third_party__vendor",
+            )
         )
 
         return ses
@@ -99,8 +113,10 @@ class ServiceEventSummaryReport(ServiceEventReportMixin, BaseReport):
     name = _l("Service Event Summary")
     filter_class = filters.ServiceEventSummaryFilter
     description = mark_safe(
-        _l("This report includes a summary of all Service Events from a given"
-           "time period for selected units")
+        _l(
+            "This report includes a summary of all Service Events from a given"
+            "time period for selected units"
+        )
     )
 
     template = "reports/service_log/summary.html"
@@ -118,12 +134,16 @@ class ServiceEventSummaryReport(ServiceEventReportMixin, BaseReport):
         context = super().get_context()
 
         # since we're grouping by site, we need to handle sites separately
-        sites = self.filter_set.qs.order_by(
-            "unit_service_area__unit__site__name",
-        ).values_list(
-            "unit_service_area__unit__site",
-            flat=True,
-        ).distinct()
+        sites = (
+            self.filter_set.qs.order_by(
+                "unit_service_area__unit__site__name",
+            )
+            .values_list(
+                "unit_service_area__unit__site",
+                flat=True,
+            )
+            .distinct()
+        )
 
         sites_data = []
 
@@ -135,22 +155,26 @@ class ServiceEventSummaryReport(ServiceEventReportMixin, BaseReport):
             sites_data.append((site.name if site else "", []))
 
             for se in self.get_ses_for_site(self.filter_set.qs, site):
-                sites_data[-1][-1].append({
-                    'id': se.id,
-                    'problem': se.problem_description,
-                    'work': se.work_description,
-                    'unit_name': se.unit_service_area.unit.name,
-                    'service_area': se.unit_service_area.service_area.name,
-                    'service_type': se.service_type.name,
-                    'status': se.service_status.name,
-                    'service_date': format_as_date(se.datetime_service),
-                    'service_time': se.duration_service_time,
-                    'lost_time': se.duration_lost_time,
-                    'link': self.make_url(se.get_absolute_url(), plain=True),
-                })
+                sites_data[-1][-1].append(
+                    {
+                        "id": se.id,
+                        "problem": se.problem_description,
+                        "work": se.work_description,
+                        "unit_name": se.unit_service_area.unit.name,
+                        "service_area": se.unit_service_area.service_area.name,
+                        "service_type": se.service_type.name,
+                        "status": se.service_status.name,
+                        "service_date": format_as_date(se.datetime_service),
+                        "service_time": se.duration_service_time,
+                        "lost_time": se.duration_lost_time,
+                        "link": self.make_url(se.get_absolute_url(), plain=True),
+                    }
+                )
 
-        context['sites_data'] = sites_data
-        context['include_description'] = self.filter_set.form.cleaned_data.get("include_description")
+        context["sites_data"] = sites_data
+        context["include_description"] = self.filter_set.form.cleaned_data.get(
+            "include_description"
+        )
 
         return context
 
@@ -171,34 +195,36 @@ class ServiceEventSummaryReport(ServiceEventReportMixin, BaseReport):
             _("Service Time"),
             _("Lost Time"),
         ]
-        if context['include_description']:
+        if context["include_description"]:
             header.extend([_("Problem Description"), _("Work Description")])
 
         header.append(_("Link"))
 
         rows.append(header)
 
-        for site, ses in context['sites_data']:
+        for site, ses in context["sites_data"]:
             for se in ses:
                 row = [
-                    se['id'],
-                    se['service_date'],
+                    se["id"],
+                    se["service_date"],
                     site,
-                    se['unit_name'],
-                    se['service_area'],
-                    se['service_type'],
-                    se['status'],
-                    se['service_time'],
-                    se['lost_time'],
+                    se["unit_name"],
+                    se["service_area"],
+                    se["service_type"],
+                    se["status"],
+                    se["service_time"],
+                    se["lost_time"],
                 ]
 
-                if context['include_description']:
-                    row.extend([
-                        se['problem'],
-                        se['work'],
-                    ])
+                if context["include_description"]:
+                    row.extend(
+                        [
+                            se["problem"],
+                            se["work"],
+                        ]
+                    )
 
-                row.append(se['link'])
+                row.append(se["link"])
                 rows.append(row)
 
         return rows

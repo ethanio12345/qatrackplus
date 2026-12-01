@@ -125,6 +125,10 @@ class TestMirror(TestCase):
             assert dest is not None
             assert os.path.exists(dest)
             assert os.path.basename(dest) == os.path.basename(zip_path)
+            # lands in the per-family subfolder under Reports/
+            assert dest == os.path.join(
+                mirror, "Reports", "linac_qa_archive", os.path.basename(zip_path)
+            )
         finally:
             shutil.rmtree(mirror, ignore_errors=True)
 
@@ -134,6 +138,19 @@ class TestMirror(TestCase):
             "/does/not/exist.zip", mirror_dir="/proc/cannot/write/here"
         )
         assert dest is None
+
+    def test_mirror_subdir_routing(self):
+        """Each report family lands in its own Reports/ subfolder."""
+        cases = {
+            "linac_qa_archive_2026-12.zip": "linac_qa_archive",
+            "daily_qa_report_2026-12.zip": "daily_qa_bundle",
+            "daily_trends_2026-12.zip": "trends",
+            "periodic_trends_2026-12.zip": "trends",
+            "qa_compliance_2026-12-02.zip": "compliance",
+            "something_else.zip": "misc",
+        }
+        for name, subdir in cases.items():
+            assert qa_archive.mirror_subdir(name) == subdir
 
 
 class TestDetachedSpawn(TestCase):
