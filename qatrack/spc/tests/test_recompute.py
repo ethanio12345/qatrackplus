@@ -115,7 +115,7 @@ class TestRecompute(TestCase):
         assert actions.count() <= 3  # no storm
 
     def test_idempotent(self):
-        first = recompute_series(self.series)
+        recompute_series(self.series)
         state1 = _state(self.series)
         signals1 = sorted(
             self.series.signals.values_list("point_id", "status", "noise_changed")
@@ -131,10 +131,15 @@ class TestRecompute(TestCase):
         ewma2 = list(
             self.series.points.order_by("work_completed").values_list("ewma", flat=True)
         )
-        assert first == second
+        # state identical across passes...
         assert state1 == state2
         assert signals1 == signals2
         assert ewma1 == ewma2
+        # ...and the second pass performs NO row writes (diff-limited, 3.14):
+        # same segments kept verbatim, zero point/signal updates
+        assert second["points"] == 0
+        assert second["signals"] == 0
+        assert second["noise"] == 0
 
     def test_empty_series(self):
         series = _make_series(name="empty")

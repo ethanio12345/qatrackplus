@@ -132,17 +132,20 @@ def ingest_series(series, limit=None):
         qs = qs[:limit]
     max_wc = series.last_watermark
     batch = []  # test_list_instance ids touched, for leaf-residual recomputation
+    new_points = []
     for ti in qs.iterator():
         value = ti.value
         ok_range = _physical_range_ok(series, value)
-        models.SpcPoint.objects.create(
-            series=series,
-            test_instance=ti,
-            work_completed=ti.work_completed,
-            value_raw=value,
-            value_clean=value if ok_range else None,
-            filtered=not ok_range,
-            filter_reason="" if ok_range else "physical range",
+        new_points.append(
+            models.SpcPoint(
+                series=series,
+                test_instance=ti,
+                work_completed=ti.work_completed,
+                value_raw=value,
+                value_clean=value if ok_range else None,
+                filtered=not ok_range,
+                filter_reason="" if ok_range else "physical range",
+            )
         )
         stats["points"] += 1
         if not ok_range:
@@ -151,6 +154,12 @@ def ingest_series(series, limit=None):
             max_wc = ti.work_completed
         if LEAF_RE.search(series.test.slug or ""):
             batch.append(ti.test_list_instance_id)
+    if new_points:
+        # bulk path (design D9/D4): one insert for the batch instead of a row
+        # per session — dedup-safe via the (series, test_instance) constraint
+        models.SpcPoint.objects.bulk_create(
+            new_points, batch_size=2000, ignore_conflicts=True
+        )
     if batch:
         stats["derived"] = append_bank_residuals_for_tli(series.unit, set(batch))
     if max_wc is not None and (
@@ -159,14 +168,15 @@ def ingest_series(series, limit=None):
         series.last_watermark = max_wc
         series.save(update_fields=["last_watermark", "modified"])
 
-    # Detection: one code path for backfill and incremental (3.7). Derived
-    # series (leaf bank residuals) touched by this ingest are recomputed too;
-    # the nightly pass sweeps everything regardless.
-    from qatrack.spc.services.recompute import recompute_series
+    # Detection (design D9): the append path evaluates only the open segment
+    # (tail recompute); the full path runs when an event changed the series'
+    # segmentation (events.py calls it explicitly). Derived series (leaf bank
+    # residuals) touched by this ingest are recomputed too.
+    from qatrack.spc.services.recompute import recompute_series_tail
 
-    recompute_series(series)
+    recompute_series_tail(series)
     for derived in series.derived_series.all():
-        recompute_series(derived)
+        recompute_series_tail(derived)
     return stats
 
 
