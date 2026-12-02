@@ -30,13 +30,40 @@ TIER_FLOORS = {
     "quarterly": 4,
 }
 
+# Settle-then-freeze (design D10, task 3.10): the baseline is DEFINED as the
+# Phase I estimate over the segment's first `settle_count_for_tier` clean
+# points; past the window the baseline is frozen and appended points cannot
+# change it — which makes append-path, full-path and backfill agree by
+# construction. Configurable via scope.yaml `defaults.settle_points`.
+TIER_SETTLE = {
+    "daily": 60,
+    "weekly": 20,
+    "monthly": 12,
+    "quarterly": 6,
+}
+
 DEFAULT_FLOOR = 10
+DEFAULT_SETTLE = 60
 _MAX_NELSON_ITERATIONS = 5
 
 
 def floor_for_tier(tier):
     """Tier-aware minimum number of clean points for full Phase I limits."""
     return TIER_FLOORS.get(tier, DEFAULT_FLOOR)
+
+
+def settle_count_for_tier(tier, cfg=None):
+    """Settling-window length for ``tier``.
+
+    ``cfg`` is the merged scope ``settle_points`` mapping (see
+    ``qatrack.spc.scope.settle_points``); a config override wins over the
+    module default.
+    """
+    if cfg:
+        value = cfg.get(tier, cfg.get(str(tier)))
+        if value is not None:
+            return int(value)
+    return TIER_SETTLE.get(tier, DEFAULT_SETTLE)
 
 
 def moving_ranges(values):
@@ -47,13 +74,20 @@ def moving_ranges(values):
     return np.abs(np.diff(values))
 
 
-def phase_i_baseline(values, tier="daily"):
+def phase_i_baseline(values, tier="daily", settle=None):
     """Compute the I-MR baseline for one segment of clean values.
 
+    With ``settle`` given (settle-then-freeze, design D10), the centre and
+    sigma are estimated over the segment's FIRST ``settle`` clean points only;
+    beyond the window the baseline is frozen (``settled=True``) and appended
+    points cannot change it. ``n_points`` still counts ALL clean points (it
+    feeds sufficiency and the segment's stored n).
+
     Returns a dict: ``centre``, ``sigma_mr``, ``mr_bar``, ``n_points`` (clean
-    points), ``sufficient`` (n_points >= tier floor), ``ucl``/``lcl`` (or None
-    when sigma is degenerate), ``excluded`` (point indices touched by pairs
-    dropped in the Nelson iteration).
+    points), ``sufficient`` (n_points >= tier floor), ``settled`` (n_points >=
+    settle when a settle window is given), ``ucl``/``lcl`` (or None when sigma
+    is degenerate), ``excluded`` (point indices touched by pairs dropped in
+    the Nelson iteration).
     ``sigma_mr`` is None for fewer than 2 points; 0.0 for a constant series
     (the monitor treats any deviation from a zero-sigma baseline as a breach).
     """
@@ -62,8 +96,12 @@ def phase_i_baseline(values, tier="daily"):
     n_points = int(clean.size)
     floor = floor_for_tier(tier)
     sufficient = n_points >= floor
+    settled = bool(settle is not None and n_points >= settle)
 
-    centre = float(np.median(clean)) if n_points else None
+    # freeze: estimate only over the settling window (design D10)
+    clean_est = clean[:settle] if settle is not None else clean
+
+    centre = float(np.median(clean_est)) if n_points else None
     if n_points < 2:
         return {
             "centre": centre,
@@ -71,12 +109,13 @@ def phase_i_baseline(values, tier="daily"):
             "mr_bar": None,
             "n_points": n_points,
             "sufficient": False,
+            "settled": False,
             "ucl": None,
             "lcl": None,
             "excluded": [],
         }
 
-    mr_all = moving_ranges(clean)
+    mr_all = moving_ranges(clean_est)
     pair_kept = np.ones(mr_all.shape, dtype=bool)
     mr_bar = float(np.mean(mr_all))
     for _ in range(_MAX_NELSON_ITERATIONS):
@@ -105,6 +144,7 @@ def phase_i_baseline(values, tier="daily"):
         "mr_bar": mr_bar,
         "n_points": n_points,
         "sufficient": sufficient,
+        "settled": settled,
         "ucl": ucl,
         "lcl": lcl,
         "excluded": excluded,

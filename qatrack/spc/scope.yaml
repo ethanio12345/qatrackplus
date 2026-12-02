@@ -13,6 +13,13 @@
 defaults:
   hampel_window: 21
   hampel_k: 3.0
+  # Settle-then-freeze window per tier (design D10): the segment baseline is
+  # the Phase I estimate over the first N clean points, frozen afterwards.
+  settle_points:
+    daily: 60
+    weekly: 20
+    monthly: 12
+    quarterly: 6
 
 areas:
   # ---------------------------------------------------------------- MPC daily

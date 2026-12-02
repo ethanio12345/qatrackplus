@@ -31,6 +31,7 @@ import numpy as np
 from django.db import transaction
 
 from qatrack.spc import models
+from qatrack.spc import scope as scope_mod
 from qatrack.spc.engine import monitor as monitor_mod
 from qatrack.spc.engine import noise as noise_mod
 from qatrack.spc.engine.cleaning import hampel_mask
@@ -121,6 +122,10 @@ def recompute_series(series):
     times = rows  # (id, work_completed, value_clean)
     values = np.array([r[2] if r[2] is not None else np.nan for r in rows])
 
+    # settle-then-freeze window (design D10): config override, module default
+    scope_defaults, _areas = scope_mod.load_scope()
+    settle_count = scope_mod.settle_count_for_tier(tier, scope_defaults)
+
     # 1. segment on range-passing values (filtered points are already NaN)
     finite_idx = np.flatnonzero(~np.isnan(values))
     boundaries = segment_points(
@@ -153,6 +158,7 @@ def recompute_series(series):
             tier=tier,
             previous_centre=prev_centre,
             previous_sigma=prev_sigma,
+            settle=settle_count,
         )
 
         monitor_results = []

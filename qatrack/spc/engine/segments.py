@@ -24,10 +24,23 @@ TIER_MIN_SIZE = {
 
 DEFAULT_MIN_SIZE = 10
 
+# PELT candidate subsampling (design D9): jump=1 is exact but costs 20-25x
+# more; on series longer than this threshold jump=10 gives the same
+# boundaries within 1-3 points. The nightly verification slice re-checks with
+# the production setting and records any drift, so the approximation is
+# self-monitoring.
+JUMP_THRESHOLD = 300
+JUMP_LARGE = 10
+
 
 def min_size_for_tier(tier):
     """Tier-aware minimum segment length (points)."""
     return TIER_MIN_SIZE.get(tier, DEFAULT_MIN_SIZE)
+
+
+def jump_for_length(n):
+    """PELT jump setting: exact below the threshold, subsampled above it."""
+    return JUMP_LARGE if n > JUMP_THRESHOLD else 1
 
 
 def _pelt_indices(values, min_size):
@@ -35,7 +48,9 @@ def _pelt_indices(values, min_size):
     signal = np.asarray(values, dtype=float)
     if signal.size < 2 * min_size:
         return []  # too short for even two minimal segments
-    algo = rpt.Pelt(model="rbf", min_size=min_size, jump=1).fit(signal.reshape(-1, 1))
+    algo = rpt.Pelt(
+        model="rbf", min_size=min_size, jump=jump_for_length(signal.size)
+    ).fit(signal.reshape(-1, 1))
     breakpoints = algo.predict(pen=10)
     # ruptures returns the end-of-segment indices (last one == n); interior
     # values are the change points.

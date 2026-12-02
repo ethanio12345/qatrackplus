@@ -167,3 +167,24 @@ def resolve_series_spec(unit, utc, test):
 
 def hampel_defaults():
     return load_scope()[0]
+
+
+# module fallback used when the scope file carries no settle_points block
+SETTLE_DEFAULTS = {"daily": 60, "weekly": 20, "monthly": 12, "quarterly": 6}
+
+
+def settle_points(defaults=None):
+    """Merged settle-then-freeze mapping (tier -> clean-point window).
+
+    ``defaults`` is the scope defaults dict from :func:`load_scope`; a
+    ``settle_points`` block there overrides the module fallback per tier.
+    """
+    cfg = (defaults or {}).get("settle_points") or {}
+    merged = dict(SETTLE_DEFAULTS)
+    for tier, value in cfg.items():
+        merged[str(tier)] = int(value)
+    return merged
+
+
+def settle_count_for_tier(tier, defaults=None):
+    return settle_points(defaults).get(tier, 60)

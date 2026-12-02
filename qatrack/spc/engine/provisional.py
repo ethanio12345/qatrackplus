@@ -43,6 +43,7 @@ def baseline_after_boundary(
     tier="daily",
     previous_centre=None,
     previous_sigma=None,
+    settle=None,
 ):
     """Baseline state for the points after a segment boundary.
 
@@ -54,17 +55,21 @@ def baseline_after_boundary(
         The predecessor segment's last clean centre value and σ_MR. When
         either is None there is no predecessor: the segment must stand on its
         own (full Phase I once the tier floor is met, "insufficient" before).
+    settle : int, optional
+        Settle-then-freeze window (design D10): Phase I estimates use the
+        first ``settle`` clean points; ``settled`` marks a window-frozen
+        baseline.
 
     Returns a dict:
       * ``mode``: "provisional" (inherited σ, carried centre), "reestimated"
         (enough clean points to replace the centre; σ still inherited),
         "full" (Phase I on own data), or "insufficient".
-      * ``centre``, ``sigma_mr``, ``n_points``.
+      * ``centre``, ``sigma_mr``, ``n_points``, ``settled``.
     """
     values = np.asarray(segment_values, dtype=float)
     clean = np.asarray([v for v in values if not np.isnan(v)], dtype=float)
     n_points = int(clean.size)
-    own = phase_i_baseline(clean, tier=tier)
+    own = phase_i_baseline(clean, tier=tier, settle=settle)
 
     has_predecessor = previous_centre is not None and previous_sigma is not None
 
@@ -75,12 +80,14 @@ def baseline_after_boundary(
                 "centre": own["centre"],
                 "sigma_mr": own["sigma_mr"],
                 "n_points": n_points,
+                "settled": own["settled"],
             }
         return {
             "mode": "insufficient",
             "centre": None,
             "sigma_mr": None,
             "n_points": n_points,
+            "settled": False,
         }
 
     if n_points < reestimate_count(tier):
@@ -89,6 +96,7 @@ def baseline_after_boundary(
             "centre": float(previous_centre),
             "sigma_mr": float(previous_sigma),
             "n_points": n_points,
+            "settled": False,
         }
 
     # Enough own clean points: replace the centre with the segment's own
@@ -100,10 +108,12 @@ def baseline_after_boundary(
             "centre": own["centre"],
             "sigma_mr": own["sigma_mr"],
             "n_points": n_points,
+            "settled": own["settled"],
         }
     return {
         "mode": "reestimated",
         "centre": own["centre"],
         "sigma_mr": float(previous_sigma),
         "n_points": n_points,
+        "settled": own["settled"],
     }
