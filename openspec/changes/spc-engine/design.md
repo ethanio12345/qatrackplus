@@ -421,7 +421,7 @@ touched series at each 15-min ingest. Detection cost must instead be ∝ new dat
 - Public-holiday calendar source for working-day horizons (AU NSW) — pluggable;
   default weekdays-only until a calendar feed is chosen. Matters for 5.3's
   working-day crossing horizons.
-- **OPEN (gating, see task 3.17):** the ~26 % raw action-signal rate on MPC daily
-  families after the alignment pass — frozen centre + short-term I-MR σ on
-  drifting data, or σ under-estimation from the Nelson/MR iteration; must be
-  explained/tuned before the review and alert layers go live.
+- ~~Gating signal-rate question (task 3.17)~~ — **RESOLVED 2026-12-03**: the 26 %
+  action rate was the I-MR short-term σ misscaled on autocorrelated data; σ basis
+  revised to settle-window std + 3σ limits (26 % → 7.8 %, daily 6.2 %). Residual
+  action is CUSUM firing on genuine sustained wander — tuned during shadow (7.3).

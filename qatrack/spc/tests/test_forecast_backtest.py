@@ -108,11 +108,14 @@ class TestSelectionPersistence(TestCase):
         assert row.backtest
         assert row.seed == 0
 
-    def test_ineligible_series_skipped(self):
+    def test_ineligible_series_reports_not_forecast(self):
+        """5.4: ineligible series report 'not forecast' rather than being
+        silently skipped."""
         series, _seg = _series_with_segment(
             "persist2", _stationary(seed=32), eligible=False
         )
-        assert forecasting.refresh_series_forecast(series) is None
+        row = forecasting.refresh_series_forecast(series)
+        assert row.state == models.SpcForecast.STATE_NOT_FORECAST
 
     def test_same_segment_refresh_is_free(self):
         """No segment change -> the persisted selection is reused untouched."""
