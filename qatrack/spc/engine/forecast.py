@@ -75,9 +75,6 @@ def _fit_arima(values, p, q, d):
     trend = "t" if d == 1 else "c"  # drift on differenced models
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        # synthetic daily index: silences frequency warnings and enables
-        # anchored simulation
-        index = np.arange(len(values))
         model = ARIMA(
             np.asarray(values, dtype=float),
             order=order,
@@ -146,7 +143,6 @@ def _fit_theil_sen(values):
     x = np.arange(len(values), dtype=float)
     slope, intercept, _lo, _hi = theilslopes(values, x)
     resid = np.asarray(values, dtype=float) - (intercept + slope * x)
-    sigma = float(np.std(resid, ddof=1)) if len(resid) > 2 else 0.0
 
     def forecast(steps):
         t = np.arange(len(values), len(values) + steps, dtype=float)
