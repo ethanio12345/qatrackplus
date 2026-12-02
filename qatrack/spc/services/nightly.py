@@ -19,6 +19,7 @@ The nightly contract (design D5/D10):
 Task 5.5's ``spc_nightly`` extends :func:`run_nightly` with the forecast
 refresh; the schedule registration itself lives in task 7.4.
 """
+
 import logging
 import math
 import time
@@ -225,9 +226,7 @@ def run_nightly(
     run resumes. Returns a summary dict (also logged).
     """
     budget = (
-        budget_minutes_value
-        if budget_minutes_value is not None
-        else budget_minutes()
+        budget_minutes_value if budget_minutes_value is not None else budget_minutes()
     )
     deadline = time.monotonic() + budget * 60 if budget > 0 else None
 

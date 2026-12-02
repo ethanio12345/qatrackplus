@@ -45,7 +45,7 @@ unchanged state SHALL write nothing.
 
 For each segment the baseline SHALL be re-estimated from the segment's clean points until
 the segment reaches its tier settling count (daily 60, weekly 20, monthly 12, quarterly 6
-clean points), and SHALL then be frozen: the centre and moving-range sigma are defined as
+clean points), and SHALL then be frozen: the centre and segment sigma (settle-window standard deviation) are defined as
 the Phase I estimate over the segment's first settling-window clean points, and points
 beyond that window SHALL NOT change them. After freezing, appending points SHALL NOT
 modify any stored field of settled segments or of points already evaluated. Settling

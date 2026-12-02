@@ -202,7 +202,15 @@ class SpcSegment(models.Model):
         related_name="segments",
     )
     centre = models.FloatField(null=True, blank=True)
-    sigma_mr = models.FloatField(null=True, blank=True)
+    sigma_mr = models.FloatField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Segment sigma: standard deviation of the settling-window clean "
+            "points (task 3.17 basis; limits centre ± 3σ). Field name is "
+            "historical — originally the MR-based I-MR estimate."
+        ),
+    )
     n_points = models.PositiveIntegerField(default=0)
     status = models.CharField(
         max_length=15, choices=STATUSES, default=STATUS_PROVISIONAL

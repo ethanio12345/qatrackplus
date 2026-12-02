@@ -28,21 +28,29 @@ again.
 
 ### Requirement: Tier-aware Phase I baseline estimation
 
-For each segment the system SHALL estimate a centre and a moving-range-based sigma
-(individuals/moving-range method) and expose control limits at three sigma, with
+For each segment the system SHALL estimate a centre (the segment median) and a
+sigma defined as the standard deviation of the segment's first settling-window
+clean points, and expose control limits at three sigma, with
 minimum clean-point counts scaled to the cadence tier (daily 10, weekly 6, monthly 5,
 quarterly 4) before full limits apply. Segments below the tier floor that have no
-predecessor SHALL be reported as insufficient rather than given limits. Limit
-constants SHALL match the published individuals/moving-range method.
+predecessor SHALL be reported as insufficient rather than given limits. The sigma
+basis SHALL absorb the within-era (autocorrelated) spread of the data: short-term
+individuals/moving-range scaling SHALL NOT be used for limits, because it
+underestimates the spread of autocorrelated QA series and floods the chart with
+false actions.
 
 #### Scenario: Baseline appears once enough data accrues
 - **WHEN** a new daily-cadence segment accumulates its tenth clean point
-- **THEN** the segment shows a centre, moving-range sigma, and control limits consistent with the individuals/moving-range calculation, and the insufficient marker is gone
+- **THEN** the segment shows a centre, segment sigma, and three-sigma control limits, and the insufficient marker is gone
+
+#### Scenario: Autocorrelated series keeps a usable action rate
+- **WHEN** a strongly autocorrelated daily series (lag-1 correlation ≈ 0.5–0.6) is monitored against its settle-window sigma
+- **THEN** the fraction of settled points beyond the three-sigma limits stays in the low single digits rather than the double-digit rate a short-term moving-range basis produces
 
 ### Requirement: Provisional baseline after events
 
 At a segment boundary the system SHALL resume monitoring on the first post-boundary
-point using a provisional baseline: the previous segment's moving-range sigma and a
+point using a provisional baseline: the previous segment's sigma and a
 provisional centre (the last clean pre-boundary value). The centre SHALL be
 re-estimated from post-boundary data after a tier-specific number of clean points
 (daily 5, weekly 3, monthly 3, quarterly 2), with full Phase I re-baselining at the
@@ -74,7 +82,7 @@ rule outcome SHALL be persisted per point with a status of ok, warn or action.
 
 ### Requirement: Noise-change detection
 
-When a new segment's moving-range sigma differs from the previous segment's by more
+When a new segment's sigma differs from the previous segment's by more
 than 50 %, the system SHALL raise a "process noise changed" signal for that series,
 distinct from centre-shift signals. Because change-point search cannot split a
 pure-variance regime (no mean step), the open segment SHALL additionally be checked
@@ -83,7 +91,7 @@ differs from the frozen baseline sigma by more than 50 %, the system SHALL raise
 the same noise-changed signal at the segment's last point.
 
 #### Scenario: Variability increase after service
-- **WHEN** the segment following a component replacement has roughly double the previous segment's moving-range sigma
+- **WHEN** the segment following a component replacement has roughly double the previous segment's sigma
 - **THEN** the series carries a noise-changed signal and the weekly review surfaces it
 
 #### Scenario: Subtle variance-only drift inside a stable segment

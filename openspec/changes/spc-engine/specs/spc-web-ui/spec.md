@@ -13,7 +13,7 @@ and how both are reached.
 ### Requirement: Series overview page
 
 The system SHALL provide an overview page at the SPC URL prefix listing tracked series
-grouped by machine, showing for each series: the open segment's centre, moving-range
+grouped by machine, showing for each series: the open segment's centre, segment
 sigma and clean point count, the provisional/re-estimated/full baseline mode, the latest
 per-point signal outcome (ok, warn, action, or insufficient), any noise-changed flag, the
 count of filtered values, and the most recent event affecting the series. The page SHALL

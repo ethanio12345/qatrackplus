@@ -3,14 +3,14 @@
 A process can change its *noise* without moving its centre: a drifting MLC
 calibration that widens leaf-position scatter, a flaky chamber, a failing
 detector. That is a distinct clinical signal from a centre shift and gets its
-own signal kind ("noise-changed"): >50 % change in σ_MR between consecutive
-segments, in either direction.
+own signal kind ("noise-changed"): >50 % change in the segment sigma between
+consecutive segments, in either direction.
 
 The 50 % relative criterion works on the ratio, computed symmetrically
 (after/before compared against both 1.5× and 1/1.5×) so an increase and a
-decrease are equally reportable. Hampel + Nelson-cleaning upstream mean the
-σ_MR estimates are already robust to spikes; a genuine variance regime change
-survives both.
+decrease are equally reportable. Hampel filtering upstream means the sigma
+estimates are already robust to spikes; a genuine variance regime change
+survives it.
 """
 
 import numpy as np
@@ -36,10 +36,10 @@ def is_noise_change(sigma_before, sigma_after, threshold=NOISE_CHANGE_THRESHOLD)
 
 
 def segment_sigmas(values_by_segment, tier="daily"):
-    """σ_MR per segment via the Phase I estimator (Nelson-cleaned).
+    """Segment sigma per segment via the Phase I estimator.
 
     ``values_by_segment``: list of value arrays, one per consecutive segment.
-    Returns the list of σ_MR estimates (None for segments too short).
+    Returns the list of sigma estimates (None for segments too short).
     """
     sigmas = []
     for values in values_by_segment:
@@ -74,9 +74,10 @@ def recent_noise_shift(
 
     PELT does not split pure-variance regimes, so with settle-then-freeze
     baselines (design D10) a widening/tightening scatter inside a segment
-    would otherwise stay invisible forever. This compares the recent moving
-    range of the segment's tail against the FROZEN baseline sigma with the
-    same relative criterion as the cross-segment rule.
+    would otherwise stay invisible forever. This compares the recent
+    standard deviation of the segment's tail against the FROZEN baseline
+    sigma (same estimator, same relative criterion as the cross-segment
+    rule).
 
     ``recent_values``: the segment's tail values (hampel-kept, oldest last).
     Returns ``(shifted, ratio)`` — ``ratio`` is None when there are too few
@@ -86,8 +87,7 @@ def recent_noise_shift(
     values = values[~np.isnan(values)][-window:]
     if values.size < 6 or not baseline_sigma:
         return False, None
-    mr = np.abs(np.diff(values))
-    recent_sigma = float(np.mean(mr)) / 1.128  # d2(2)
+    recent_sigma = float(np.std(values, ddof=1))
     ratio = noise_change_ratio(baseline_sigma, recent_sigma)
     if ratio is None:
         return False, None

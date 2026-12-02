@@ -130,26 +130,38 @@ bulk paths uniformly).
   full paths always search identically. Segments whose first point starts at a
   known event carry `source=event` + the event FK (visible provenance); a VOIDED
   event releases its segment-sourced constraint so undo merges the history.
-- **Baseline (Phase I):** centre = segment median; σ = MR̄/1.128 computed on
-  in-control (Nelson-clean) consecutive points; full limits from the tier floor
+- **Baseline (Phase I):** centre = segment median; **σ = standard deviation of
+  the segment's first settling-window clean points (ddof=1), limits = centre ±
+  3.0·σ** (plain three-sigma on a directly estimated spread); full limits from
+  the tier floor
   (daily 10, weekly 6, monthly 5, quarterly 4 clean points); the estimation
-  window is the segment's FIRST settling-window clean points and then freezes
-  (D10). **Provisional
+  window freezes at the settle count (D10).
+  **Revised by task 3.17 (2026-12-03), superseding the original published
+  I-MR basis (MR̄/1.128, limits 2.66·σ):** production MPC daily data is
+  autocorrelated within an era (lag-1 r ≈ 0.5–0.6), so real within-era spread
+  is 1.5–1.9× the MR-based short-term σ — the iid-assuming I-MR limits put
+  26 % of settled points "beyond limits" (~2.5 % sampled under the std basis,
+  beamgroup 25.3 % → 3.7 %) and misscaled EWMA/CUSUM identically. σ choice is
+  config-independent of tier; ~35 % of the far-out (beyond 4σ_MR) points stay
+  flagged, Hampel keeps gross-outlier duty, and EWMA/CUSUM constants are in σ
+  units so they rescale consistently. **Provisional
   baseline:** at any boundary, monitoring resumes on the first post-boundary point
   against centre = last clean pre-boundary value with σ inherited from the previous
   segment (status provisional); the centre is re-estimated after 5 (daily) / 3
   (weekly, monthly) / 2 (quarterly) clean points and full Phase I re-baselining
-  happens at the tier floor. This restores the agreed "carry σ_MR" behaviour and
+  happens at the tier floor. This preserves the agreed "carry σ" behaviour and
   avoids a 5-day–15-month blackout after every calibration (worst case: quarterly
   chamber series). Segments below the tier floor *without* a predecessor report
   "insufficient".
-- **Monitor (Phase II):** 3σ I-MR breach (limits centre ± 2.66·MR̄), EWMA (λ=0.2,
+- **Monitor (Phase II):** 3σ I-chart breach (limits centre ± 3.0·σ, std basis),
+  EWMA (λ=0.2,
   L=2.86 — Sanghangthum's daily-QA choice), two-sided CUSUM (k=0.5, h=5, reusing the
   existing scheme), Nelson rules 1–4. All evaluated per point, stored per point.
-- **Noise change:** when a new segment's σ_MR differs from the previous segment's by
+- **Noise change:** when a new segment's sigma differs from the previous segment's by
   more than 50 %, raise a "process noise changed" signal, distinct from centre-shift
-  signals. The segment tail also carries a within-segment monitor (last-20-point σ
-  vs the frozen baseline σ, >50 %) for subtle variance-only drift inside a segment
+  signals. The segment tail also carries a within-segment monitor (last-20-point
+  standard deviation vs the frozen baseline sigma, >50 %) for subtle variance-only
+  drift inside a segment
   PELT cannot split (C2).
 
 *Alternative:* Bayesian online change-point detection — rejected for opacity; PELT +
@@ -312,7 +324,8 @@ touched series at each 15-min ingest. Detection cost must instead be ∝ new dat
   append path, full path and `spc_backfill` agree **by construction** — which is what
   makes the append path exact. **Behaviour change vs the original 3.3/3.4 semantics**
   (baselines re-estimated over all segment points on every pass, creeping toward
-  recent data). 60 daily points bounds σ error ≈ ±13 % (vs ±25 % at n=10).
+  recent data). 60 daily points bounds the σ̂ (std) relative error ≈ ±9 % (vs ±24 %
+  at n=10).
 - **Rolling verification slice**: `SpcSeries.last_full_check` (nullable timestamp,
   additive migration). Nightly: fully re-segment oldest-`last_full_check`-first up to
   `SPC_VERIFY_FRACTION` (default 1/14 of the registry) or `SPC_NIGHTLY_BUDGET_MINUTES`

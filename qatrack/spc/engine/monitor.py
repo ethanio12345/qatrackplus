@@ -1,8 +1,10 @@
 """SPC detection engine — Phase II monitoring (change spc-engine, D3 / task 3.5).
 
-Per-point Phase II evaluation against a segment baseline (centre, σ_MR):
+Per-point Phase II evaluation against a segment baseline (centre, σ):
 
-* **I-chart breach** ("action"): |x − centre| > 2.66·σ_MR — the 3σ limits.
+* **I-chart breach** ("action"): |x − centre| > 3.0·σ — the three-sigma limits
+  on the segment sigma (settle-window standard deviation; task 3.17 revised
+  the estimator, see baselines.py).
 * **EWMA** λ = 0.2, L = 2.86 (Sanghangthum's daily-QA choice): z₀ = centre,
   z_t = λ·x_t + (1−λ)·z_{t−1}, textbook time-varying limits
   centre ± L·σ·√(λ(1−(1−λ)^{2t})/(2−λ)) — catches sustained small shifts the
@@ -26,7 +28,7 @@ EWMA_L = 2.86
 CUSUM_K = 0.5  # allowance, in sigma units
 CUSUM_H = 5.0  # decision interval, in sigma units
 
-I_LIMIT_FACTOR = 2.66  # re-exported convenience (3σ I-chart half-width)
+I_LIMIT_FACTOR = 3.0  # re-exported convenience (3σ I-chart half-width)
 
 # Nelson rule numbering (standard)
 NELSON_RULE_DESCRIPTIONS = {

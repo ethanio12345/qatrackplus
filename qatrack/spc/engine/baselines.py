@@ -1,16 +1,26 @@
-"""SPC detection engine — Phase I baselines (change spc-engine, D3 / task 3.3).
+"""SPC engine — Phase I baselines (change spc-engine, D3 / tasks 3.3 + 3.17).
 
-Individuals (I-MR) baseline per segment:
+Individuals-chart baseline per segment:
 
 * centre  = median of the segment's clean points
-* sigma   = MR̄ / d2(2) with d2(2) = 1.128. MR̄ is estimated with Nelson's
-  iteration for the MR chart: moving ranges above the MR-chart UCL
-  (D4·MR̄ = 3.267·MR̄) are excluded and MR̄ re-estimated, to convergence
-  (bounded at 5 passes). Estimating on "Nelson-clean" consecutive pairs keeps
-  gross contaminants (stray 99999s the physical-range filter missed, one-off
-  spikes) from inflating sigma — and MR-based exclusion, unlike 3σ point
-  exclusion, stays unbiased on long in-control runs.
-* I-chart limits = centre ± 2.66·σ (3/d2(2)); MR-chart UCL = 3.267·MR̄ (D4, n=2).
+* sigma   = **standard deviation of the segment's first ``settle`` clean
+  points** (ddof=1). Limits are centre ± 3.0·sigma — plain three-sigma on a
+  directly estimated spread.
+
+**Why not the published I-MR (MR̄/d2) estimator (revised by task 3.17,
+2026-12-03):** the I-MR constants (d2 1.128, limits 3/d2 = 2.66) assume
+iid points. Production MPC daily data is strongly autocorrelated within an
+era (lag-1 r ≈ 0.5–0.6 on beam/collimation metrics), so the real within-era
+spread is 1.5–1.9× the short-term MR sigma — monitoring against MR-based
+limits flooded the chart with false actions (26 % of points "action",
+against a ~0.3 % normal-theory rate), measured across 400 settled segments.
+The settle-window standard deviation absorbs the autocorrelation into the
+scale estimate: the beyond-limits rate falls to 2–4 % on the same families
+while ~35 % of genuinely gross points (beyond 4σ_MR) stay flagged. Detection
+of sustained shifts remains EWMA/CUSUM's job (parameterised in sigma units,
+so they rescale consistently). The MR estimator is retained only for
+diagnostics (``moving_ranges``); the ``sigma_mr`` key/field name is kept for
+compatibility and stores the std-basis sigma.
 * Full limits are trusted only from the tier floor of clean points
   (daily 10 / weekly 6 / monthly 5 / quarterly 4); below the floor the segment
   reports ``sufficient=False`` (the provisional-baseline path, task 3.4,
@@ -19,9 +29,8 @@ Individuals (I-MR) baseline per segment:
 
 import numpy as np
 
-D2_TWO_POINT = 1.128  # ASTM d2 for n = 2 (unbiased MR -> sigma)
-I_LIMIT_FACTOR = 2.66  # 3 / 1.128 — I-chart limit half-width
-MR_UCL_FACTOR = 3.267  # D4 for n = 2 — MR chart upper control limit
+D2_TWO_POINT = 1.128  # ASTM d2 for n = 2 — MR diagnostics only (see above)
+I_LIMIT_FACTOR = 3.0  # three-sigma I-chart half-width (sigma estimated directly)
 
 TIER_FLOORS = {
     "daily": 10,
@@ -31,10 +40,10 @@ TIER_FLOORS = {
 }
 
 # Settle-then-freeze (design D10, task 3.10): the baseline is DEFINED as the
-# Phase I estimate over the segment's first `settle_count_for_tier` clean
-# points; past the window the baseline is frozen and appended points cannot
-# change it — which makes append-path, full-path and backfill agree by
-# construction. Configurable via scope.yaml `defaults.settle_points`.
+# estimate over the segment's first `settle_count_for_tier` clean points;
+# past the window the baseline is frozen and appended points cannot change it
+# — which makes append-path, full-path and backfill agree by construction.
+# Configurable via scope.yaml `defaults.settle_points`.
 TIER_SETTLE = {
     "daily": 60,
     "weekly": 20,
@@ -44,7 +53,6 @@ TIER_SETTLE = {
 
 DEFAULT_FLOOR = 10
 DEFAULT_SETTLE = 60
-_MAX_NELSON_ITERATIONS = 5
 
 
 def floor_for_tier(tier):
@@ -83,11 +91,12 @@ def phase_i_baseline(values, tier="daily", settle=None):
     points cannot change it. ``n_points`` still counts ALL clean points (it
     feeds sufficiency and the segment's stored n).
 
-    Returns a dict: ``centre``, ``sigma_mr``, ``mr_bar``, ``n_points`` (clean
+    Returns a dict: ``centre``, ``sigma_mr`` (the settle-window standard
+    deviation — key name historical, see module docstring), ``mr_bar`` (None,
+    legacy), ``n_points`` (clean
     points), ``sufficient`` (n_points >= tier floor), ``settled`` (n_points >=
     settle when a settle window is given), ``ucl``/``lcl`` (or None when sigma
-    is degenerate), ``excluded`` (point indices touched by pairs dropped in
-    the Nelson iteration).
+    is degenerate), ``excluded`` (always empty, legacy).
     ``sigma_mr`` is None for fewer than 2 points; 0.0 for a constant series
     (the monitor treats any deviation from a zero-sigma baseline as a breach).
     """
@@ -115,37 +124,18 @@ def phase_i_baseline(values, tier="daily", settle=None):
             "excluded": [],
         }
 
-    mr_all = moving_ranges(clean_est)
-    pair_kept = np.ones(mr_all.shape, dtype=bool)
-    mr_bar = float(np.mean(mr_all))
-    for _ in range(_MAX_NELSON_ITERATIONS):
-        mr_bar = float(np.mean(mr_all[pair_kept])) if pair_kept.any() else 0.0
-        new_kept = mr_all <= MR_UCL_FACTOR * mr_bar
-        if (new_kept == pair_kept).all():
-            break
-        pair_kept = new_kept
+    sigma = float(np.std(clean_est, ddof=1))
 
-    if pair_kept.any():
-        mr_bar = float(np.mean(mr_all[pair_kept]))
-        sigma = mr_bar / D2_TWO_POINT
-    else:
-        mr_bar, sigma = None, None
-
-    excluded = sorted(
-        {int(i) + int(offset) for i in np.flatnonzero(~pair_kept) for offset in (0, 1)}
-    )
-    ucl = lcl = None
-    if sigma is not None:
-        ucl = centre + I_LIMIT_FACTOR * sigma
-        lcl = centre - I_LIMIT_FACTOR * sigma
+    ucl = centre + I_LIMIT_FACTOR * sigma
+    lcl = centre - I_LIMIT_FACTOR * sigma
     return {
         "centre": centre,
         "sigma_mr": sigma,
-        "mr_bar": mr_bar,
+        "mr_bar": None,
         "n_points": n_points,
         "sufficient": sufficient,
         "settled": settled,
         "ucl": ucl,
         "lcl": lcl,
-        "excluded": excluded,
+        "excluded": [],
     }

@@ -5,6 +5,7 @@ slice (oldest ``last_full_check`` first), stopping at the budget. Task 5.5's
 ``spc_nightly`` extends this with the forecast refresh; schedules are
 registered by ``setup_spc_schedules`` (task 7.4).
 """
+
 from django.core.management.base import BaseCommand
 
 from qatrack.spc.services.nightly import run_nightly
