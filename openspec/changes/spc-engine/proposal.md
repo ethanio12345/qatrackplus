@@ -25,6 +25,12 @@ event annotation possible for the first time.
     ExacTrac daily/weekly/monthly, CT daily/monthly/quarterly IQ, MRI daily, monthly
     linac lists (dosimetry, MLC, IGRT, mechanical, standard-PSQA), and quarterly
     Sr-90 chamber constancy. HDR excluded.
+  - **Incremental detection at scale + web surfaces** (merged from
+    `spc-nightly-and-web-ui`, 2026-12-02 — design D9–D11, tasks 3.9–3.16,
+    6.0/6.1b/6.1c, 7.6/7.7): append-path evaluation with settle-then-freeze
+    baselines, PELT `jump=10` on long series, a budgeted nightly run with a
+    rolling full-history verification slice, and the first SPC web surfaces
+    (`/spc/` overview + series chart + nav).
   - A **detection engine**: cleaning → segmentation (change-point detection + known
     MPC re-baseline boundaries) → Phase I baseline estimation (I-MR, σ from moving
     range, tier-aware minima, provisional baseline inheriting σ_MR after events) →

@@ -126,6 +126,18 @@ class TestConfirmDialog(ConfirmViewTestBase):
         assert self.event.service_event is not None
         assert ServiceEvent.all_objects.count() == 1
 
+    def test_zero_ticked_series_is_refused(self):
+        """A2: an unscoped confirm must not silently become machine-wide."""
+        client = self.client_class()
+        client.force_login(self._user_in_group())
+        client.post(
+            self.url,
+            {"action": "confirm", "type": "unknown", "series": [], "note": ""},
+        )
+        self.event.refresh_from_db()
+        assert self.event.status == models.SpcEvent.STATUS_CANDIDATE  # untouched
+        assert self.series.segments.count() == 1  # no boundary applied
+
     def test_reject_via_dialog(self):
         client = self.client_class()
         client.force_login(self._user_in_group())

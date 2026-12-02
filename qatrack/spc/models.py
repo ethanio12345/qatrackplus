@@ -289,6 +289,13 @@ class SpcEvent(models.Model):
         related_name="spc_events",
     )
     voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="spc_events_voided",
+    )
 
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

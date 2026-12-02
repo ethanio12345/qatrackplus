@@ -155,6 +155,8 @@ python-ldap = { url = "https://github.com/cgohlke/python-ldap-build/releases/dow
 
 [dependency-groups]
 dev = [
+    # Real-browser verification of SPC web surfaces (see AGENTS.md)
+    "playwright>=1.58,<2",
     # Testing framework and utilities
     "pytest>=7.0,<8.0",
     "pytest-django>=4.5.0,<5.0",

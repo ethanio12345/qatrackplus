@@ -234,6 +234,11 @@ LA317 / `5.Tmt.ET*` exclusion is trend/compliance-specific). Emails via a small
 
 ### D8. Performance & scheduling
 
+> **Superseded in part by D9/D10 (merged `spc-nightly-and-web-ui`, 2026-12-02):** the
+> "nightly full re-segment sweep" below is replaced by the append-path + verification
+> slice contract (D9/D10), and PELT cost is now bounded by `jump=10` on long series.
+> The schedule registration and detached-spawn pattern here still stand.
+
 Incremental per-point evaluation is O(1) per series (EWMA/CUSUM recursions). Heavy
 work runs in one detached nightly `manage.py spc_nightly` (full ingest, re-segment,
 forecast refresh, fleet stats, share scan, review snapshot) writing only to SPC

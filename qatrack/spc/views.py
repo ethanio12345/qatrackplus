@@ -97,6 +97,16 @@ def event_confirm(request, pk):
             events_service.reject_event(event, request.user, note=note)
             messages.success(request, "Event #%s rejected." % event.pk)
         else:
+            series_pks = [int(pk) for pk in request.POST.getlist("series")]
+            if not series_pks:
+                # an unscoped inferred/manual event would apply to nothing
+                # (machine-wide is reserved for imported scanner events)
+                messages.error(
+                    request,
+                    "Tick at least one affected series — an event with no "
+                    "series ticked would have no effect.",
+                )
+                return redirect("spc:event-confirm", pk=event.pk)
             label = request.POST.get("type") or event.type
             if label != event.type:
                 events_service.label_event(event, label)

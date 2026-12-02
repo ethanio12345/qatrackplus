@@ -13,6 +13,8 @@ decrease are equally reportable. Hampel + Nelson-cleaning upstream mean the
 survives both.
 """
 
+import numpy as np
+
 from qatrack.spc.engine.baselines import phase_i_baseline
 
 NOISE_CHANGE_THRESHOLD = 0.5  # relative change (both directions)
@@ -60,3 +62,34 @@ def noise_changes(values_by_segment, tier="daily", threshold=NOISE_CHANGE_THRESH
         if is_noise_change(before, after, threshold=threshold):
             flagged.append((i, noise_change_ratio(before, after)))
     return flagged
+
+
+def recent_noise_shift(
+    recent_values,
+    baseline_sigma,
+    window=20,
+    threshold=NOISE_CHANGE_THRESHOLD,
+):
+    """Has noise changed WITHIN a segment whose baseline is frozen?
+
+    PELT does not split pure-variance regimes, so with settle-then-freeze
+    baselines (design D10) a widening/tightening scatter inside a segment
+    would otherwise stay invisible forever. This compares the recent moving
+    range of the segment's tail against the FROZEN baseline sigma with the
+    same relative criterion as the cross-segment rule.
+
+    ``recent_values``: the segment's tail values (hampel-kept, oldest last).
+    Returns ``(shifted, ratio)`` — ``ratio`` is None when there are too few
+    points (< 6 kept values) or the baseline sigma is missing/zero.
+    """
+    values = np.asarray(recent_values, dtype=float)
+    values = values[~np.isnan(values)][-window:]
+    if values.size < 6 or not baseline_sigma:
+        return False, None
+    mr = np.abs(np.diff(values))
+    recent_sigma = float(np.mean(mr)) / 1.128  # d2(2)
+    ratio = noise_change_ratio(baseline_sigma, recent_sigma)
+    if ratio is None:
+        return False, None
+    shifted = ratio > 1.0 + threshold or ratio < 1.0 - threshold
+    return shifted, ratio

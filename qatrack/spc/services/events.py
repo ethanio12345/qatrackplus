@@ -24,6 +24,7 @@ undo un-filters exactly those points.
 import datetime
 import logging
 
+from django.db.models import F
 from django.utils import timezone
 
 from qatrack.service_log.models import (
@@ -93,7 +94,14 @@ def _service_datetime(event):
 
 
 def label_event(event, new_type, note=""):
-    """Retype a (usually candidate) event."""
+    """Retype a (usually candidate) event. Confirmed events are locked —
+    relabelling a confirmed event would desynchronise its applied effects
+    (a confirmed calibration boundary must not become an "exclusion")."""
+    if event.status != models.SpcEvent.STATUS_CANDIDATE:
+        raise ValueError(
+            "Only candidate events can be relabelled (event #%s is %s)"
+            % (event.pk, event.status)
+        )
     event.type = new_type
     if note:
         event.note = f"{event.note}\n{note}".strip()
@@ -190,6 +198,8 @@ def void_event(event, user=None):
     """Undo: void the event + linked service event, then recompute (merge)."""
     event.status = models.SpcEvent.STATUS_VOID
     event.voided_at = timezone.now()
+    if user is not None:
+        event.voided_by = user
     event.save()  # note kept intact: the audit trail survives the undo
 
     if event.service_event is not None:
@@ -206,19 +216,26 @@ def void_event(event, user=None):
 
 
 def _exclude_points(event, series_list):
-    """Mark the affected series' points on the event date as filtered."""
+    """Mark the affected series' points on the event date as excluded.
+
+    ``value_clean`` is nulled (the raw value is kept for undo) — the recompute
+    driver reads ``value_clean`` only, so this is what actually removes the
+    points from segmentation/baselines/monitoring without creating a boundary.
+    """
     for series in series_list:
         series.points.filter(work_completed__date=event.date).update(
-            filtered=True, filter_reason=f"data_error (event {event.pk})"
+            filtered=True,
+            filter_reason=f"data_error (event {event.pk})",
+            value_clean=None,
         )
 
 
 def _restore_points(event):
-    """Undo a data_error: un-filter exactly the points it excluded."""
+    """Undo a data_error: un-exclude exactly the points it excluded."""
     for series in event.affected_series.all():
         series.points.filter(
             filtered=True, filter_reason=f"data_error (event {event.pk})"
-        ).update(filtered=False, filter_reason="")
+        ).update(filtered=False, filter_reason="", value_clean=F("value_raw"))
 
 
 def _create_service_event(event, user):

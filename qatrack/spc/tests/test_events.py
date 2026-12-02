@@ -173,6 +173,8 @@ class TestDataError(EventsTestBase):
             filtered=True, filter_reason__startswith="data_error"
         )
         assert excluded.count() == 1  # one point that day
+        assert excluded.first().value_clean is None  # A1: out of the statistics
+        assert excluded.first().value_raw is not None  # raw kept for undo
         assert self.series.segments.count() == n_before  # NO boundary created
 
     def test_undo_data_error_unfilters(self):
@@ -191,6 +193,12 @@ class TestDataError(EventsTestBase):
                 filtered=True, filter_reason__startswith="data_error"
             ).count()
             == 0
+        )
+        # value_clean restored from value_raw (A1)
+        assert (
+            not self.series.points.exclude(filtered=True)
+            .filter(value_clean__isnull=True)
+            .exists()
         )
 
 

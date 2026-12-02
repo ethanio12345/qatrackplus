@@ -43,14 +43,16 @@ def jump_for_length(n):
     return JUMP_LARGE if n > JUMP_THRESHOLD else 1
 
 
-def _pelt_indices(values, min_size):
+def _pelt_indices(values, min_size, jump=None):
     """PELT change-point indices (start-of-new-segment convention) or []."""
     signal = np.asarray(values, dtype=float)
     if signal.size < 2 * min_size:
         return []  # too short for even two minimal segments
-    algo = rpt.Pelt(
-        model="rbf", min_size=min_size, jump=jump_for_length(signal.size)
-    ).fit(signal.reshape(-1, 1))
+    if jump is None:
+        jump = jump_for_length(signal.size)
+    algo = rpt.Pelt(model="rbf", min_size=min_size, jump=jump).fit(
+        signal.reshape(-1, 1)
+    )
     breakpoints = algo.predict(pen=10)
     # ruptures returns the end-of-segment indices (last one == n); interior
     # values are the change points.
@@ -61,13 +63,17 @@ def segment_points(
     cleaned_values,
     tier="daily",
     event_boundaries=(),
+    jump=None,
 ):
     """Segment one series' cleaned values. Returns sorted segment boundaries.
 
     ``event_boundaries``: indices where known events (e.g. MPC re-baselines)
     force a segment start. They are always boundaries; PELT runs independently
     within each event-delimited stretch and its proposals are added only when
-    they respect ``min_size`` on both sides.
+    they respect ``min_size`` on both sides. ``jump`` fixes the PELT candidate
+    subsampling for ALL stretches (design D9: pass ``jump_for_length`` of the
+    whole series so tail and full paths use the same setting); None decides
+    per stretch by length.
 
     Returns the list of segment start indices, always beginning with 0
     (empty input -> []).
@@ -86,7 +92,7 @@ def segment_points(
     start = 0
     for edge in edges:
         stretch = values[start:edge]
-        for cp in _pelt_indices(stretch, min_size):
+        for cp in _pelt_indices(stretch, min_size, jump=jump):
             boundaries.add(start + cp)
         start = edge
 

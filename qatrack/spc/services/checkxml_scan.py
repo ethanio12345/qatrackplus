@@ -32,6 +32,7 @@ import yaml
 
 from qatrack.qa.models import Unit
 from qatrack.spc.models import SpcEvent
+from qatrack.spc.services import event_scoping
 
 logger = logging.getLogger("qatrack")
 
@@ -293,6 +294,10 @@ class Scanner:
                         defaults={"status": SpcEvent.STATUS_CONFIRMED},
                     )
                     new_events += int(was_created)
+                    if was_created and spec["type"] == SpcEvent.TYPE_MPC_REBASELINE:
+                        # scope to the template family's series (A3): a
+                        # re-baseline of one MPC check is not machine-wide
+                        event_scoping.scope_event(_event)
                 self.save_state(share, state)
             created += new_events
             summary.append(

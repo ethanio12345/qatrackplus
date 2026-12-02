@@ -29,6 +29,7 @@ import logging
 
 import numpy as np
 from django.db import transaction
+from django.db.models import Q
 
 from qatrack.spc import models
 from qatrack.spc import scope as scope_mod
@@ -36,7 +37,7 @@ from qatrack.spc.engine import monitor as monitor_mod
 from qatrack.spc.engine import noise as noise_mod
 from qatrack.spc.engine.cleaning import hampel_mask
 from qatrack.spc.engine.provisional import baseline_after_boundary
-from qatrack.spc.engine.segments import segment_points
+from qatrack.spc.engine.segments import jump_for_length, segment_points
 from qatrack.spc.services.inference import local_date
 
 logger = logging.getLogger("qatrack")
@@ -54,28 +55,43 @@ def _series_values(series, from_time=None):
 
 
 def _event_boundaries(series, times):
-    """Indices of event-known boundaries to honour as hard constraints.
+    """``[(index, event), ...]`` boundaries to honour as hard constraints.
 
     Two sources, both durable across segment rebuilds:
 
     * manual/event-sourced segments (pre-4.4 data and retroactive edits);
     * confirmed events (task 4.4) for the series' unit: events with a ticked
-      affected-series M2M apply to those series only; events with an empty
-      M2M (imported scanner events) apply machine-wide. ``data_error`` events
-      are exclusions, not boundaries, and never appear here.
+      affected-series M2M apply to those series only; an event with an EMPTY
+      M2M applies machine-wide ONLY when it was imported (check_xml /
+      upgrade_backup scans) — inferred/manual events always need explicit
+      scoping (an unticked dialog confirm must not become machine-wide).
+      ``data_error`` events are exclusions, not boundaries, and never appear
+      here.
+
+    Indices are absolute into ``times`` (the full row list); the caller maps
+    them onto its value array. Segment-derived boundaries carry ``None``.
     """
-    boundaries = set()
-    manual = models.SpcSegment.objects.filter(
-        series=series,
-        source__in=(
-            models.SpcSegment.SOURCE_EVENT,
-            models.SpcSegment.SOURCE_MANUAL,
-        ),
-    ).values_list("valid_from", flat=True)
+    pairs = {}
+    manual = (
+        models.SpcSegment.objects.filter(
+            series=series,
+            source__in=(
+                models.SpcSegment.SOURCE_EVENT,
+                models.SpcSegment.SOURCE_MANUAL,
+            ),
+        )
+        .filter(
+            # an event-sourced segment whose event was VOIDED must release
+            # its boundary (undo merges segments again)
+            Q(event__isnull=True)
+            | Q(event__status=models.SpcEvent.STATUS_CONFIRMED)
+        )
+        .values_list("valid_from", flat=True)
+    )
     starts = {t for _id, t, _v in times}
     for valid_from in manual:
         if valid_from in starts:
-            boundaries.add(times.index(next(x for x in times if x[1] == valid_from)))
+            pairs[times.index(next(x for x in times if x[1] == valid_from))] = None
 
     first_date = local_date(times[0][1])
     last_date = local_date(times[-1][1])
@@ -90,17 +106,24 @@ def _event_boundaries(series, times):
         .prefetch_related("affected_series")
     )
     point_times = [t for _id, t, _v in times]
+    imported = (
+        models.SpcEvent.SOURCE_CHECK_XML,
+        models.SpcEvent.SOURCE_UPGRADE_BACKUP,
+    )
     for event in events:
         affected_pks = {s.pk for s in event.affected_series.all()}
-        if affected_pks and series.pk not in affected_pks:
-            continue  # ticked to other series only
+        if affected_pks:
+            if series.pk not in affected_pks:
+                continue  # ticked to other series only
+        elif event.source not in imported:
+            continue  # inferred/manual with no scoping applies to nothing
         idx = next(
             (i for i, t in enumerate(point_times) if local_date(t) >= event.date),
             None,
         )
         if idx is not None and idx > 0:
-            boundaries.add(idx)
-    return sorted(boundaries)
+            pairs[idx] = event
+    return sorted(pairs.items())
 
 
 def _tier(series):
@@ -108,19 +131,46 @@ def _tier(series):
 
 
 def _segment_specs(
-    values, tier, settle_count, event_boundaries, prev_centre=None, prev_sigma=None
+    values,
+    tier,
+    settle_count,
+    event_pairs,
+    prev_centre=None,
+    prev_sigma=None,
+    jump=None,
 ):
     """Shared pipeline steps 2-5: per-segment Hampel, baselines, monitoring.
 
     Used by BOTH the full path (whole series) and the tail path (last stretch),
     which is what makes their outputs identical on the same inputs.
+
+    ``event_pairs``: ``[(absolute index, SpcEvent | None), ...]``. Indices are
+    mapped onto the finite-filtered array (a boundary may land on a filtered
+    point) before going to PELT as hard constraints; segments starting on an
+    event boundary carry ``spec["event"]`` for SOURCE_EVENT persistence.
+    ``jump`` fixes the PELT subsampling for all stretches (design D9) so tail
+    and full paths agree; None decides per stretch by length.
+
     Returns ``(segment_specs, noise_flagged)``.
     """
     finite_idx = np.flatnonzero(~np.isnan(values))
+
+    # map absolute event boundaries onto finite-relative PELT indices (a
+    # boundary may land on a physically-filtered point)
+    event_by_rel = {}
+    rel_event_boundaries = []
+    for abs_idx, event in event_pairs:
+        rel = int(np.searchsorted(finite_idx, abs_idx))
+        if rel >= finite_idx.size:
+            continue  # boundary beyond the last finite point
+        event_by_rel[rel] = event
+        rel_event_boundaries.append(rel)
+
     boundaries = segment_points(
         values[finite_idx],
         tier=tier,
-        event_boundaries=event_boundaries,
+        event_boundaries=rel_event_boundaries,
+        jump=jump,
     )
     # map boundaries back to absolute indices in the full array
     abs_boundaries = [int(finite_idx[b]) for b in boundaries] or [0]
@@ -155,15 +205,31 @@ def _segment_specs(
                 sigma=state["sigma_mr"],
             )
 
-        segment_specs.append(
-            {
-                "start": start,
-                "end": end,
-                "hampel": hampel_local,
-                "state": state,
-                "monitor": monitor_results,
-            }
-        )
+        spec = {
+            "start": start,
+            "end": end,
+            "hampel": hampel_local,
+            "state": state,
+            "monitor": monitor_results,
+            "event": None,
+            "tail_noise": False,
+        }
+        rel_start = int(np.searchsorted(finite_idx, start))
+        if rel_start in event_by_rel:
+            spec["event"] = event_by_rel[rel_start]
+
+        if state["centre"] is not None and state["sigma_mr"] is not None:
+            # within-segment noise shift against the (frozen) baseline
+            # (design D10 / C2): PELT cannot split pure-variance regimes, so
+            # the segment tail is compared against the baseline sigma
+            recent = [
+                float(v)
+                for v, ok in zip(clean_for_baseline, hampel_local)
+                if ok and not np.isnan(v)
+            ]
+            shifted, _ratio = noise_mod.recent_noise_shift(recent, state["sigma_mr"])
+            spec["tail_noise"] = shifted
+        segment_specs.append(spec)
         if state["centre"] is not None and state["sigma_mr"] is not None:
             # predecessor for the next boundary: last clean centre value and
             # this segment's sigma (carry per design D3)
@@ -197,11 +263,16 @@ def _segment_matches(row, spec, point_rows):
         and row.centre == spec["state"]["centre"]
         and row.sigma_mr == spec["state"]["sigma_mr"]
         and row.n_points == spec["state"]["n_points"]
+        and row.event_id == (spec["event"].pk if spec.get("event") else None)
         and row.source
         == (
-            models.SpcSegment.SOURCE_INITIAL
-            if spec["first"]
-            else models.SpcSegment.SOURCE_CHANGE_POINT
+            models.SpcSegment.SOURCE_EVENT
+            if spec.get("event")
+            else (
+                models.SpcSegment.SOURCE_INITIAL
+                if spec["first"]
+                else models.SpcSegment.SOURCE_CHANGE_POINT
+            )
         )
         and row.status
         == (
@@ -251,10 +322,15 @@ def _persist_specs(series, specs, point_rows, noise_flagged, from_time=None):
                     valid_from=point_rows[spec["start"]][1],
                     valid_to=point_rows[spec["end"] - 1][1],
                     source=(
-                        models.SpcSegment.SOURCE_INITIAL
-                        if spec["first"]
-                        else models.SpcSegment.SOURCE_CHANGE_POINT
+                        models.SpcSegment.SOURCE_EVENT
+                        if spec.get("event")
+                        else (
+                            models.SpcSegment.SOURCE_INITIAL
+                            if spec["first"]
+                            else models.SpcSegment.SOURCE_CHANGE_POINT
+                        )
                     ),
+                    event=spec.get("event"),
                     centre=state["centre"],
                     sigma_mr=state["sigma_mr"],
                     n_points=state["n_points"],
@@ -324,7 +400,15 @@ def _persist_specs(series, specs, point_rows, noise_flagged, from_time=None):
                 and local_i == 0
                 and state["centre"] is not None
             )
-            if monitor is None and not noise_here:
+            # within-segment noise shift (C2): flagged at the segment's LAST
+            # point, where the recent-window sigma is computed
+            tail_noise_here = (
+                spec.get("tail_noise")
+                and local_i == spec["end"] - spec["start"] - 1
+                and state["centre"] is not None
+                and state["sigma_mr"] is not None
+            )
+            if monitor is None and not noise_here and not tail_noise_here:
                 continue
             outcomes = {}
             status = models.SpcSignal.STATUS_OK
@@ -340,17 +424,20 @@ def _persist_specs(series, specs, point_rows, noise_flagged, from_time=None):
                     outcomes["nelson"] = monitor["nelson"]
                     if status == models.SpcSignal.STATUS_OK:
                         status = models.SpcSignal.STATUS_WARN
-            if noise_here:
+            if noise_here or tail_noise_here:
                 outcomes["noise_changed"] = True
             if not outcomes:
                 continue
-            desired_signals.append((point, outcomes, status, noise_here))
+            desired_signals.append(
+                (point, outcomes, status, bool(noise_here or tail_noise_here))
+            )
 
-    # diff signals: keep identical rows, create missing/changed
-    stored_signals = {s.work_completed: s for s in signals_qs}
+    # diff signals: keep identical rows, create missing/changed (keyed by
+    # point — two points may share a work_completed timestamp)
+    stored_signals = {s.point_id: s for s in signals_qs}
     to_create_signals = []
     for point, outcomes, status, noise_here in desired_signals:
-        stored = stored_signals.get(point.work_completed)
+        stored = stored_signals.get(point.pk)
         if (
             stored is not None
             and stored.rule_outcomes == outcomes
@@ -371,9 +458,9 @@ def _persist_specs(series, specs, point_rows, noise_flagged, from_time=None):
             )
         )
     # drop scoped signals whose point no longer signals at all
-    desired_times = {point.work_completed for point, _o, _s, _n in desired_signals}
-    for wc, stored in stored_signals.items():
-        if wc not in desired_times:
+    desired_pks = {point.pk for point, _o, _s, _n in desired_signals}
+    for pid, stored in stored_signals.items():
+        if pid not in desired_pks:
             stored.delete()
 
     if point_updates:
@@ -424,6 +511,7 @@ def recompute_series(series):
         tier,
         settle_count,
         _event_boundaries(series, rows),
+        jump=jump_for_length(len(rows)),
     )
     for i, spec in enumerate(specs):
         spec["index"] = i
@@ -454,8 +542,8 @@ def recompute_series_tail(series):
     scope_defaults, _areas = scope_mod.load_scope()
     settle_count = scope_mod.settle_count_for_tier(tier, scope_defaults)
 
-    event_bounds = _event_boundaries(series, rows)
-    if any(b > 0 for b in event_bounds):
+    event_pairs = _event_boundaries(series, rows)
+    if any(idx > 0 for idx, _event in event_pairs):
         # an event boundary lands inside the slice — exactness requires the
         # full path (design D1 trigger list)
         return recompute_series(series)
@@ -480,13 +568,15 @@ def recompute_series_tail(series):
         prev_centre = prev_point
 
     values = np.array([r[2] if r[2] is not None else np.nan for r in rows])
+    # same PELT setting as the full path would use for this series (design D9)
     specs, noise_flagged = _segment_specs(
         values,
         tier,
         settle_count,
-        [b for b in event_bounds if b == 0],
+        [(idx, event) for idx, event in event_pairs if idx == 0],
         prev_centre=prev_centre,
         prev_sigma=prev_sigma,
+        jump=jump_for_length(series.points.count()),
     )
     for i, spec in enumerate(specs):
         spec["index"] = i
