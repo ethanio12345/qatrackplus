@@ -90,6 +90,14 @@ class SpcSeries(models.Model):
     forecast_eligible = models.BooleanField(default=False)
     fleet_eligible = models.BooleanField(default=False)
 
+    last_full_check = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "When the series' full history was last re-segmented (verification "
+            "slice; design D10). Null = never fully verified."
+        ),
+    )
     last_watermark = models.DateTimeField(null=True, blank=True)
     created = models.DateTimeField(auto_now_add=True)
     modified = models.DateTimeField(auto_now=True)
