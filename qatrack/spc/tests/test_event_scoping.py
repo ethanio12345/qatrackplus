@@ -42,7 +42,7 @@ class TestRebaselineScoping(ScopingBase):
     def setUp(self):
         super().setUp()
         self.beam6x = self._series("beamgroup_beamoutputchange_pct", "6x")
-        self.beam6fff = self._series("beamgroup_beamoutputchange_pct", "6xfff")
+        self.beam6fff = self._series("beamgroup_beamoutputchange_pct", "6fff")
         self.iso = self._series("isocentergroup_isocentererror_mm", "6x")
         self.gantry = self._series("gantrygroup_gantryerror_deg", "6x")
         self.couch = self._series("couchgroup_coucherror_mm", "6x")
@@ -62,6 +62,7 @@ class TestRebaselineScoping(ScopingBase):
         assert scoped == {self.beam6x.pk}
 
     def test_beam_fff_energy_normalises(self):
+        """Templates write 6xFFF; production series energies are 6fff."""
         assert self._scoped("BeamCheckTemplate6xFFF") == {self.beam6fff.pk}
 
     def test_geometry_scopes_iso_and_gantry_not_couch(self):

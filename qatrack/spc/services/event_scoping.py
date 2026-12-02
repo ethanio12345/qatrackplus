@@ -53,6 +53,8 @@ def parse_template(check_type):
     family = family.lower()
     match = ENERGY_RE.match(token.lower())
     energy = match.group(0) if match else ""
+    # templates write 6xFFF / 10xFFF; series energies are 6fff / 10fff
+    energy = energy.replace("xfff", "fff")
     return family, energy
 
 
