@@ -1,0 +1,100 @@
+{% extends "site_base.html" %}
+{% block head_title %}SPC event #{{ event.pk }} confirm{% endblock %}
+{% block body %}
+<h2>SPC event #{{ event.pk }} — {{ event.get_type_display }}</h2>
+<p>
+  <strong>Unit:</strong> {{ event.unit.name }} &nbsp;|&nbsp;
+  <strong>Date:</strong> {{ event.date }} &nbsp;|&nbsp;
+  <strong>Source:</strong> {{ event.get_source_display }} &nbsp;|&nbsp;
+  <strong>Status:</strong> {{ event.get_status_display }}
+</p>
+
+{% if coincidences %}
+  <div class="well well-sm">
+    <strong>Coincidences (±2 d):</strong>
+    <ul>
+      {% for c in coincidences %}
+        <li>{{ c.kind }} on {{ c.date }} — {{ c.detail }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+{% if event.status == "confirmed" %}
+  <div class="alert alert-success">
+    Confirmed{% if event.confirmed_by %} by {{ event.confirmed_by.get_full_name|default:event.confirmed_by.username }}{% endif %}
+    on {{ event.confirmed_at }}.
+    {% if event.adjustment_amount != None %}Adjustment: {{ event.adjustment_amount }}.{% endif %}
+    {% if event.service_event %}Linked service event <a href="{% url 'sl_details' event.service_event.pk %}">#{{ event.service_event.pk }}</a>.{% endif %}
+  </div>
+{% elif event.status == "rejected" %}
+  <div class="alert alert-warning">Rejected — no segment boundary applied.</div>
+{% elif event.status == "void" %}
+  <div class="alert alert-default">Voided {{ event.voided_at }} (audit trail kept).</div>
+{% else %}
+  <form method="post" class="form-horizontal">
+    {% csrf_token %}
+    <div class="form-group">
+      <label class="col-sm-2 control-label">Label</label>
+      <div class="col-sm-6">
+        <select name="type" class="form-control">
+          {% for value, display in types %}
+            <option value="{{ value }}" {% if value == event.type %}selected{% endif %}>{{ display }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="col-sm-2 control-label">Affected series</label>
+      <div class="col-sm-8">
+        {% for series, delta in series_rows %}
+          <div class="checkbox">
+            <label>
+              <input type="checkbox" name="series" value="{{ series.pk }}" checked>
+              {{ series.name }}
+              {% if delta != None %}<span class="text-muted">(Δ {{ delta|floatformat:4 }})</span>{% endif %}
+            </label>
+          </div>
+        {% empty %}
+          <em>No series ticked — the event applies machine-wide.</em>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="col-sm-2 control-label">Adjustment</label>
+      <div class="col-sm-3">
+        <input type="number" step="any" name="adjustment" class="form-control"
+               value="{{ suggested_magnitude|floatformat:6 }}" />
+        <span class="help-block">Suggested from segment centres (signed value optional).</span>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="col-sm-2 control-label">Note</label>
+      <div class="col-sm-8">
+        <textarea name="note" class="form-control" rows="3">{{ event.note }}</textarea>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label class="col-sm-2 control-label">Service log</label>
+      <div class="col-sm-8 checkbox">
+        <label>
+          <input type="checkbox" name="service_log">
+          Create a linked service-log event (off by default; auto-set for
+          calibration/service/component labels)
+        </label>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <div class="col-sm-offset-2 col-sm-8">
+        <button type="submit" name="action" value="confirm" class="btn btn-primary">Confirm</button>
+        <button type="submit" name="action" value="reject" class="btn btn-default">Reject</button>
+      </div>
+    </div>
+  </form>
+{% endif %}
+{% endblock %}

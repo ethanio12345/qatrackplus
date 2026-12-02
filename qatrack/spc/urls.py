@@ -1,10 +1,19 @@
 """URLs for the SPC app.
 
-Views are added by the reporting phase; the namespace is reserved so
-deep links (review page, series charts, confirm dialog) have a stable
-prefix once implemented.
+The namespace carries deep links for the SPC surfaces (confirm dialog now;
+weekly review page and series charts land with the reporting phase).
 """
+
+from django.urls import path
+
+from qatrack.spc import views
 
 app_name = "spc"
 
-urlpatterns = []
+urlpatterns = [
+    path(
+        "events/<int:pk>/confirm/",
+        views.event_confirm,
+        name="event-confirm",
+    ),
+]
