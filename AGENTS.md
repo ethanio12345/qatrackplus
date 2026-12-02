@@ -171,6 +171,22 @@ out-of-tolerance (`action`) or commented tests.
 
 13. **Empty caps = decommissioned, and history is sacred.** A unit with `photons: []` / `electrons: []` (LA414, LA512) is fully decommissioned: the empty caps block all future energy imports, but `skip_inapplicable_myqa_tests` deliberately does **not** flag its historical readings (real data on real former beams — it must stay comparable), and the session queue is closed with `--force-close-unreviewed --units 4,5` instead. Never "fix" a decommissioned unit's backlog by mass-skipping its history. Also remember: `bulk_update()` does **not** update `auto_now` fields like `modified` — audit such changes by comment/status, not by timestamp.
 
+### Browser checks (Playwright)
+
+Real-browser verification of SPC web surfaces: `uv pip install playwright` +
+`uv run playwright install chromium` (one-off), then drive a throwaway stack —
+**never** the production DB: create a scratch settings module (inherit
+`qatrack.settings`, override `DATABASES` to a temp sqlite, `DEBUG=True`,
+`ALLOWED_HOSTS`, `FORCE_SCRIPT_NAME=None`, and re-pin
+`TEMPLATES[0]["OPTIONS"]["debug"] = True` because settings.py pins it from the
+inherited DEBUG at import time, which silently enables the cached template
+loader), `migrate` + seed via `qa_utils.create_*`, run
+`DJANGO_SETTINGS_MODULE=<scratch> manage.py runserver 127.0.0.1:8123
+--noreload`, and drive it with `playwright.sync_api` (login form, pre-filled
+dialog, confirm flow, screenshots into `pdf/`). Delete the scratch module and
+sqlite afterwards; the 4.5 session (`spc_confirm_dialog_*.png`) is the worked
+example. Test-client coverage still lives in `qatrack/spc/tests/`.
+
 ## Sharing with another centre
 
 The myQA import system is portable across centres. The three-change
