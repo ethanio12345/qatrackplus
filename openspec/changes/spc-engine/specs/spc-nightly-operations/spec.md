@@ -15,12 +15,16 @@ delta of this change and are to be folded into that capability when the change a
 When a series gains points and no event affecting that series' segmentation has changed,
 the system SHALL evaluate only the open segment: it SHALL run change-point search on the
 open segment alone, monitor the new points against the current baseline, and SHALL NOT
-rewrite points or signals belonging to settled segments. A full re-segmentation of the
+rewrite points or signals belonging to settled segments. The change-point search's
+jump setting SHALL derive from the series' total length and be identical for the
+append path and any full re-segmentation of the same series, so both search the
+same space. A full re-segmentation of the
 series SHALL run only when: an event affecting the series is confirmed, labelled, entered
 retroactively, or undone; a physicist requests a recompute; a data correction touches the
 series' history; or the rolling verification slice reaches the series. The append path
 SHALL produce the same stored segments, baselines, signals and point state as a full
-recompute of the same data.
+recompute of the same data, and persistence SHALL be diff-limited: recomputing
+unchanged state SHALL write nothing.
 
 #### Scenario: Daily ingest stays cheap
 
@@ -63,8 +67,12 @@ Each series SHALL record when its full history was last re-segmented. The nightl
 SHALL fully re-segment the series with the oldest verification timestamp, up to a
 configured slice size or time budget, whichever comes first, so the whole registry is
 re-verified on a fixed cycle. When a full re-segmentation disagrees with the stored
-incremental state (a moved or vanished boundary), the system SHALL log the disagreement as
-segment drift for the affected series and apply the full result.
+incremental state — a boundary moved or vanished by MORE than the change-point
+search's jump tolerance — the system SHALL log the disagreement as
+segment drift for the affected series and apply the full result; differences within
+the jump tolerance are the approximation working as designed and are not drift.
+Drift SHALL be surfaced to the review as an inferred candidate event (one
+aggregated event per unit and day, naming the affected series).
 
 #### Scenario: Oldest series verified first
 
@@ -73,8 +81,13 @@ segment drift for the affected series and apply the full result.
 
 #### Scenario: Segment drift is surfaced
 
-- **WHEN** a full re-segmentation finds a boundary the append path did not
-- **THEN** the disagreement is logged as segment drift for that series, the full result is stored, and the drift appears in the review surface
+- **WHEN** a full re-segmentation finds a boundary the append path did not, beyond the jump tolerance
+- **THEN** the disagreement is logged as segment drift for that series, the full result is stored, and an aggregated candidate documents the drift for the review surface
+
+#### Scenario: Within-jump differences are not drift
+
+- **WHEN** the full re-segmentation places a boundary within the jump tolerance of the stored boundary (e.g. three points on a long series)
+- **THEN** the stored full result is applied silently and no drift is reported
 
 ### Requirement: Bounded, ordered nightly execution
 

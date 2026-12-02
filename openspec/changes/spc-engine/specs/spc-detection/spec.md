@@ -12,11 +12,19 @@ signals that distinguish normal process noise from shifts, drifts and noise chan
 Each series SHALL be divided into ordered segments separated by known events
 (confirmed calibrations, MPC re-baselines, service/component/software/EPID events,
 manual markers) and by detected change points. Baselines and Phase II monitoring
-SHALL be computed within segments only, never across segment boundaries.
+SHALL be computed within segments only, never across segment boundaries. A segment
+whose first point starts at a known event boundary SHALL record that provenance
+(a source of "event" and a reference to the event); undoing (voiding) an event
+SHALL release the segment boundary it created so the surrounding history merges
+again.
 
 #### Scenario: Calibration splits the baseline
 - **WHEN** an external calibration on a machine's 6X output is confirmed for date D
-- **THEN** the 6X output series has a segment boundary at D, and the centre estimated after D reflects only post-D data
+- **THEN** the 6X output series has a segment boundary at D referencing the event, and the centre estimated after D reflects only post-D data
+
+#### Scenario: Undo merges the segments back
+- **WHEN** a confirmed event that created a segment boundary is undone
+- **THEN** the boundary is released, the surrounding segments merge, and the series no longer references a segment sourced to that event
 
 ### Requirement: Tier-aware Phase I baseline estimation
 
@@ -68,11 +76,19 @@ rule outcome SHALL be persisted per point with a status of ok, warn or action.
 
 When a new segment's moving-range sigma differs from the previous segment's by more
 than 50 %, the system SHALL raise a "process noise changed" signal for that series,
-distinct from centre-shift signals.
+distinct from centre-shift signals. Because change-point search cannot split a
+pure-variance regime (no mean step), the open segment SHALL additionally be checked
+against its frozen baseline: when the recent-window sigma at the segment tail
+differs from the frozen baseline sigma by more than 50 %, the system SHALL raise
+the same noise-changed signal at the segment's last point.
 
 #### Scenario: Variability increase after service
 - **WHEN** the segment following a component replacement has roughly double the previous segment's moving-range sigma
 - **THEN** the series carries a noise-changed signal and the weekly review surfaces it
+
+#### Scenario: Subtle variance-only drift inside a stable segment
+- **WHEN** a segment whose baseline is frozen keeps its centre but its recent scatter quietly widens by more than 50 % against the frozen sigma
+- **THEN** the segment's last point carries a noise-changed signal even though no boundary was detected
 
 ### Requirement: Idempotent recomputation
 

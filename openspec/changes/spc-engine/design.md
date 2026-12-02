@@ -110,10 +110,12 @@ Identity is (unit, test, derived_kind), not (unit, UTC) — the myQA import shar
 
 clean → segment → baseline → monitor; **incremental by watermark polling** — a
 15-min `spc_ingest` schedule selects TestInstances newer than each series'
-`last_watermark` (numeric, `skipped=False`) and appends/evaluates; a nightly full
-pass (`spc_nightly`) re-segments and re-forecasts; `spc_backfill` handles
-corrections. Django signals are not used (the myQA import's `bulk_create` bypasses
-`post_save`; polling covers API, manual and bulk paths uniformly).
+`last_watermark` (numeric, `skipped=False`) and appends/evaluates; the nightly
+run is NOT a full re-segment sweep any more (superseded by D10: append-path
+pass + rolling verification slice — see `spc-nightly-operations`);
+`spc_backfill` handles corrections. Django signals are not used (the myQA
+import's `bulk_create` bypasses `post_save`; polling covers API, manual and
+bulk paths uniformly).
 
 - **Cleaning (ordered):** per-series physical-range filter *before* segmentation
   (cheap, unambiguous); robust Hampel filter (window 21, 3·MAD) *within* segments
@@ -122,10 +124,17 @@ corrections. Django signals are not used (the myQA import's `bulk_create` bypass
 - **Segmentation:** `ruptures` PELT ("rbf") on the cleaned series *within*
   event-known boundaries, with tier-aware `min_size` (daily 10, weekly 6, monthly 5,
   quarterly 4). Event-known boundaries always win over statistical ones; detected
-  change points become boundaries and spawn candidate events.
+  change points become boundaries and spawn candidate events. Cost is bounded by
+  the `jump` approximation (D9): series > 300 points search with `jump=10`; the
+  setting derives from the series length and is passed explicitly so tail and
+  full paths always search identically. Segments whose first point starts at a
+  known event carry `source=event` + the event FK (visible provenance); a VOIDED
+  event releases its segment-sourced constraint so undo merges the history.
 - **Baseline (Phase I):** centre = segment median; σ = MR̄/1.128 computed on
   in-control (Nelson-clean) consecutive points; full limits from the tier floor
-  (daily 10, weekly 6, monthly 5, quarterly 4 clean points). **Provisional
+  (daily 10, weekly 6, monthly 5, quarterly 4 clean points); the estimation
+  window is the segment's FIRST settling-window clean points and then freezes
+  (D10). **Provisional
   baseline:** at any boundary, monitoring resumes on the first post-boundary point
   against centre = last clean pre-boundary value with σ inherited from the previous
   segment (status provisional); the centre is re-estimated after 5 (daily) / 3
@@ -139,7 +148,9 @@ corrections. Django signals are not used (the myQA import's `bulk_create` bypass
   existing scheme), Nelson rules 1–4. All evaluated per point, stored per point.
 - **Noise change:** when a new segment's σ_MR differs from the previous segment's by
   more than 50 %, raise a "process noise changed" signal, distinct from centre-shift
-  signals.
+  signals. The segment tail also carries a within-segment monitor (last-20-point σ
+  vs the frozen baseline σ, >50 %) for subtle variance-only drift inside a segment
+  PELT cannot split (C2).
 
 *Alternative:* Bayesian online change-point detection — rejected for opacity; PELT +
 events is explainable to physicists.
@@ -150,9 +161,22 @@ events is explainable to physicists.
   (state file per share; seconds incremental; ThreadPool 32 for full scans), parses
   `Check.xml` (utf-8-sig), creates `mpc_rebaseline` on baseline-UUID/datetime
   transitions or `IsBaseline=true` (linked to the template family and unit); also
-  scans `MPC/Archive/UpgradeBackup_*.zip` names for `software_upgrade`. Runs in
+  scans for `UpgradeBackup_*.zip` names — **real shares keep them in `MPC/Checks/`
+  (not only `MPC/Archive/`)** — for `software_upgrade`. Runs in
   `spc_nightly` and can be invoked from the pump runner cycle. Strictly read-only on
   the shares.
+- **Scoping (fix round A3/A2, 2026-12-02):** a re-baseline of ONE template family is
+  NOT machine-wide. `services/event_scoping.py` maps the imported event's
+  `check_type` to the affected series at creation: Beam → `beamgroup_*` at that
+  energy; Geometry → `isocentergroup_*` + `gantrygroup_*` (+ `couchgroup_*` for
+  EnhancedCouch variants); EnhancedMLC/Collimation → `collimationgroup_*` + leaf
+  `collimationdevicesgroup_*`; couch → `couchgroup_*`; unknown template → every
+  MPC-family series of the unit (safe superset, never non-MPC series). Energy
+  tokens normalise (`6xFFF` template → `6fff` series energy). The machine-wide
+  rule (empty `affected_series` = all series of the unit) applies ONLY to
+  imported sources (check_xml/upgrade_backup, e.g. the 6 software upgrades);
+  inferred/manual events with an empty M2M apply to NOTHING, and the confirm
+  dialog refuses a zero-tick confirm.
 - **Inference:** any detected change-point not covered by an imported event creates a
   `candidate` event; coincidence scan looks ±2 days for monthly-dosimetry TLIs,
   Down Day TLIs, and TLI comments, and ranks candidates so likely calibrations
@@ -165,10 +189,14 @@ events is explainable to physicists.
   `service_log.ServiceEvent` (ServiceType "Calibration" / "Planned service" /
   "Component replaced" and UnitServiceArea rows seeded once), resolves alarms, and
   recomputes forecasts for affected series.
-- **data_error** excludes instances (via `SpcPoint.filtered`) without creating a
-  boundary; **undo** voids the event (audit trail kept; the linked ServiceEvent is
-  voided, not deleted), merges segments, recomputes. Manual entry is allowed for
-  arbitrary past dates; every operation is audited (who/when).
+- **data_error** excludes instances WITHOUT creating a boundary by nulling
+  `value_clean` (the `filtered` flag alone excludes nothing — the recompute driver
+  reads `value_clean` only; undo restores `value_clean = value_raw`); **undo**
+  voids the event (audit trail kept: `voided_by`/`voided_at`; the linked ServiceEvent is
+  voided, not deleted), releases the event-sourced segment boundary so the
+  segments merge, recomputes. Only candidate events can be relabelled (a
+  confirmed event's applied effects must not be silently retyped). Manual entry
+  is allowed for arbitrary past dates; every operation is audited (who/when).
 *Alternative:* free-text annotations only — rejected: no machine-readable effect on
 segments/signals.
 
@@ -353,7 +381,13 @@ touched series at each 15-min ingest. Detection cost must instead be ∝ new dat
 1. Merge app + models + management commands behind `SPC_ALERTS_ENABLED=False`
    (shadow); `python manage.py migrate` (additive tables only).
 2. `spc_sync_series`; `spc_backfill --dry-run` review → real backfill;
-   `spc_scan_mpc_checkxml` for all shares (read-only).
+   `spc_scan_mpc_checkxml` for all shares (read-only). **Executed 2026-12-02,
+   actual sequence (approved switch-over):** kill the old-semantics backfill →
+   apply migrations → scope imported re-baseline events via
+   `event_scoping.scope_existing_events` (BEFORE the recompute, so non-MPC
+   series keep unsplit history) → `spc_backfill --apply --no-recompute` (finish
+   ingestion) → `spc_recompute_all` (full pass under current semantics; 69 min
+   for 8,122 series; performance record in task 7.7).
 3. Create `MPC Leaf Checks: Collimation Devices` (`setup_mpc_leaves`); deploy the
    runner subclass; verify one machine cycle (leaf TLIs only for collimation
    sessions; aggregate lists unchanged; no valueless TLIs). Leaves accrue from
@@ -368,8 +402,13 @@ touched series at each 15-min ingest. Detection cost must instead be ∝ new dat
 
 ## Open Questions
 
-- Whether to backfill individual leaves from historical `Results.csv` files (the raw
-  data exists on the shares back to 2023–24; only QATrack+ lacks it) — deferred; the
-  import path is identical either way.
+- ~~Whether to backfill individual leaves from historical `Results.csv` files~~ —
+  **RESOLVED 2026-12-02**: leaf backfill completed (389 TLIs, 0 valueless); the
+  leaf-only pump subclass (`LeafOnlyMPCPump`) feeds ongoing sessions.
 - Public-holiday calendar source for working-day horizons (AU NSW) — pluggable;
-  default weekdays-only until a calendar feed is chosen.
+  default weekdays-only until a calendar feed is chosen. Matters for 5.3's
+  working-day crossing horizons.
+- **OPEN (gating, see task 3.17):** the ~26 % raw action-signal rate on MPC daily
+  families after the alignment pass — frozen centre + short-term I-MR σ on
+  drifting data, or σ under-estimation from the Nelson/MR iteration; must be
+  explained/tuned before the review and alert layers go live.

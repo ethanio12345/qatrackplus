@@ -66,7 +66,9 @@ event annotation possible for the first time.
   restricted to Collimation Devices sessions (individual leaves are currently excluded
   by QCPump's `EXCLUDED_TESTS`, and QCPump has no empty-payload guard).
 - Management commands `spc_sync_series`, `spc_ingest`, `spc_backfill`,
-  `spc_scan_mpc_checkxml`, `spc_nightly`, `spc_validate`, `setup_mpc_leaves`,
+  `spc_scan_mpc_checkxml`, `spc_run_nightly` (nightly contract), `spc_recompute_all`
+  (manual full-history alignment), `spc_nightly` (5.5: nightly + forecasts),
+  `spc_validate`, `setup_mpc_leaves`,
   `setup_spc_schedules`; django-q schedules (15-min ingest, nightly engine pass,
   weekly backtest selection, weekly review, monthly SPC section) reusing the
   established detached-spawn pattern (60 s qcluster timeout).
@@ -149,8 +151,11 @@ LA414/LA512 history retained for validation; no alerts.
 - **Data**: new tables (`SpcSeries`, `SpcPoint`, `SpcSegment`, `SpcEvent`,
   `SpcSignal`, `SpcForecast`, `FleetStat`); a new shared `MPC Leaf Checks:
   Collimation Devices` TestList (480 tests) receiving ~0.4–4.3k TestInstances per
-  machine per month via QCPump. In-scope backfill ≈ 848k numeric TestInstances (MPC
-  ≈ 563k; Daily Constancy ≈ 238k).
+  machine per month via QCPump. In-scope backfill (actual 2026-12-02 census +
+  alignment pass): 775,892 in-scope numeric TestInstances over 8,122 series
+  (809,520 SpcPoint rows incl. leaf series; 167,202 filtered = 104,371
+  physical-range + 62,831 Hampel; 9,203 segments; 314,323 signals) — vs the ≈848k
+  estimate; the delta is the Yearly/6M scope prune (2.1b).
 - **Dependencies**: `statsmodels` (ARIMA/ETS), `ruptures` (change-point detection);
   matplotlib/numpy already present (numpy pinned <2.0; statsmodels brings scipy for
   Theil–Sen).
