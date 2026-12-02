@@ -36,6 +36,7 @@ from qatrack.spc.engine import noise as noise_mod
 from qatrack.spc.engine.cleaning import hampel_mask
 from qatrack.spc.engine.provisional import baseline_after_boundary
 from qatrack.spc.engine.segments import segment_points
+from qatrack.spc.services.inference import local_date
 
 logger = logging.getLogger("qatrack")
 
@@ -53,7 +54,16 @@ def _series_values(series):
 
 
 def _event_boundaries(series, times):
-    """Indices of event/manual segment boundaries to honour as constraints."""
+    """Indices of event-known boundaries to honour as hard constraints.
+
+    Two sources, both durable across segment rebuilds:
+
+    * manual/event-sourced segments (pre-4.4 data and retroactive edits);
+    * confirmed events (task 4.4) for the series' unit: events with a ticked
+      affected-series M2M apply to those series only; events with an empty
+      M2M (imported scanner events) apply machine-wide. ``data_error`` events
+      are exclusions, not boundaries, and never appear here.
+    """
     boundaries = set()
     manual = models.SpcSegment.objects.filter(
         series=series,
@@ -66,6 +76,30 @@ def _event_boundaries(series, times):
     for valid_from in manual:
         if valid_from in starts:
             boundaries.add(times.index(next(x for x in times if x[1] == valid_from)))
+
+    first_date = local_date(times[0][1])
+    last_date = local_date(times[-1][1])
+    events = (
+        models.SpcEvent.objects.filter(
+            unit=series.unit,
+            status=models.SpcEvent.STATUS_CONFIRMED,
+            date__range=(first_date, last_date),
+        )
+        .exclude(type=models.SpcEvent.TYPE_DATA_ERROR)
+        .order_by("date")
+        .prefetch_related("affected_series")
+    )
+    point_times = [t for _id, t, _v in times]
+    for event in events:
+        affected_pks = {s.pk for s in event.affected_series.all()}
+        if affected_pks and series.pk not in affected_pks:
+            continue  # ticked to other series only
+        idx = next(
+            (i for i, t in enumerate(point_times) if local_date(t) >= event.date),
+            None,
+        )
+        if idx is not None and idx > 0:
+            boundaries.add(idx)
     return sorted(boundaries)
 
 
