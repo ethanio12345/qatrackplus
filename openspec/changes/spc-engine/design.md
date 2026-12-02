@@ -246,6 +246,73 @@ work_completed). django-q schedules created idempotently by `setup_spc_schedules
 weekly review snapshot (Mon 06:30), monthly SPC section (after the existing
 archive); the existing pump timer is untouched.
 
+### D9. Incremental detection at scale (merged from `spc-nightly-and-web-ui`, 2026-12-02)
+
+Measured on production data: `recompute.py` rebuilds a series' whole history per
+call — PELT at `jump=1` costs 8.25 s for 1,061 points (16.7 s for 2,709), and the
+whole-series delete+recreate+`bulk_update` of every point row dominates (23–34 ms
+per point) → the 776 k-point registry is a 5–6 h rebuild, repeated nightly and per
+touched series at each 15-min ingest. Detection cost must instead be ∝ new data:
+
+- **Append path = open-segment recompute.** `recompute_series_tail(series)`: load
+  only points from the open segment's `valid_from`, run PELT on the open segment
+  alone, split only it when an interior boundary appears, write only open-segment
+  rows. Full re-segmentation triggers: confirmed/labelled/voided events, physicist
+  recompute, corrections, verification slice. *Alternative considered:* EWMA/CUSUM-only
+  incremental monitoring — rejected: misses steps inside the open segment (~1 per
+  series-year in the data).
+- **PELT `jump=10`** for series > 300 points (`jump=1` below): same boundaries within
+  1–3 points at 20–25× less cost (0.19 s / 0.68 s on the measured series). The
+  verification slice re-checks with the production setting and records drift, so the
+  approximation is self-monitoring.
+- **Writes**: `ingest_series` bulk-creates the new-point batch then calls the tail
+  path; the full path diffs against stored state in memory and `bulk_update`s only
+  changed rows (keeps the idempotency guarantee, cuts the dominant cost).
+
+### D10. Settle-then-freeze baselines, verification slice, nightly contract
+
+- **Baseline = Phase I over the first settling-window clean points** (daily 60,
+  weekly 20, monthly 12, quarterly 6 — config in `scope.yaml`, not code constants).
+  Within the window, re-estimation re-evaluates the window's points (≤ 60, cheap);
+  past it the baseline is frozen and appended points cannot change any stored field
+  of settled rows. This makes the baseline deterministic and order-independent, so
+  append path, full path and `spc_backfill` agree **by construction** — which is what
+  makes the append path exact. **Behaviour change vs the original 3.3/3.4 semantics**
+  (baselines re-estimated over all segment points on every pass, creeping toward
+  recent data). 60 daily points bounds σ error ≈ ±13 % (vs ±25 % at n=10).
+- **Rolling verification slice**: `SpcSeries.last_full_check` (nullable timestamp,
+  additive migration). Nightly: fully re-segment oldest-`last_full_check`-first up to
+  `SPC_VERIFY_FRACTION` (default 1/14 of the registry) or `SPC_NIGHTLY_BUDGET_MINUTES`
+  (default 45). A full result disagreeing with stored state (moved/vanished boundary)
+  is logged as segment drift, stored, and creates a candidate `SpcEvent` (type
+  unknown, source inferred, note "verification drift").
+- **Nightly contract** (the service lives here; task 5.5 `spc_nightly` registers the
+  schedule and extends it with forecasting refresh): incremental pass over series with
+  new points (recency order) → verification slice → stop cleanly at the budget and
+  resume next night without duplicate work; everything detached. Steady state:
+  appends ≈ seconds/day; slice ≈ 55 k points/night ≈ minutes at `jump=10` with
+  diff-limited writes vs 5–6 h today.
+
+### D11. SPC web surfaces
+
+- **Overview `/spc/`**: series grouped by unit (per-unit default view, filters
+  `?unit=&tier=&status=`), one row per series: open-segment centre / σ / clean-n,
+  baseline mode, latest signal outcome, noise-changed, filtered count, last event
+  date, chart link; "insufficient" below tier floors, "not forecast yet" in the
+  forecast column until §5 lands (`SpcForecast` rows render automatically when they
+  exist). Permission: `qa.can_view_charts`.
+- **Series chart `/spc/series/<id>/`**: PNG via the existing `trend_engine` renderer
+  with opt-in event annotation (segments, limits, EWMA/CUSUM flags, event markers);
+  forecast band/crossing table slots render when forecast rows exist. Implements task
+  6.1 early — legacy archived reports stay byte-identical (annotation opt-in).
+- **Navigation**: "SPC" entry in the "Trends and Analysis" dropdown +
+  homepage quick-link, gated `qa.can_view_charts`; `{% url %}` names resolve under
+  the `/qatrack/` prefix automatically. SPC views get
+  `@xframe_options_sameorigin` (keeps a future Homepage iframe tab possible without
+  weakening the site-wide DENY).
+- **Homepage launcher**: one "SPC Review" card in `~/docker-homepage/config/services.yaml`
+  (`href: /qatrack/spc/`); config-only, Caddy already routes `/qatrack/*`.
+
 ## Risks / Trade-offs
 
 - [Alert fatigue from over-sensitive change-point detection on noisy series] → PELT
