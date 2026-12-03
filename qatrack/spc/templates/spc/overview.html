@@ -7,7 +7,38 @@
 <div class="row">
   <div class="col-md-12">
     <div class="page-header">
-      <h1>{% trans "SPC — series overview" %} <small>{{ paginator.count }} series</small></h1>
+      <h1>{% trans "SPC — series" %}
+        <small>{{ class_label }} · {{ paginator.count }} series</small></h1>
+    </div>
+
+    <ul class="nav nav-tabs" style="margin-bottom: 10px;">
+      {% for slug, label in class_tabs %}
+        <li {% if slug == class_slug %}class="active"{% endif %}>
+          <a href="{% if slug == 'all' %}{% url 'spc:overview' %}{% else %}{% url 'spc:class-table' slug %}{% endif %}">{{ label }}</a>
+        </li>
+      {% endfor %}
+      <li><a href="{% url 'spc:dashboard' %}">{% trans "dashboards" %}</a></li>
+    </ul>
+
+    <div style="margin-bottom: 10px;">
+      <span class="text-muted">{% trans "Metric tier:" %}</span>
+      <div class="btn-group btn-group-xs">
+        <a class="btn btn-default {% if group == 'all' %}active btn-primary{% endif %}"
+           href="?unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}">
+          {% trans "All" %} <span class="badge">{{ tier_counts.primary|add:tier_counts.geometric|add:tier_counts.secondary }}</span></a>
+        <a class="btn btn-default {% if group == 'primary' %}active btn-primary{% endif %}"
+           href="?group=primary&amp;unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}">
+          {% trans "Primary" %} <span class="badge">{{ tier_counts.primary }}</span></a>
+        <a class="btn btn-default {% if group == 'geometric' %}active btn-primary{% endif %}"
+           href="?group=geometric&amp;unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}">
+          {% trans "Geometric" %} <span class="badge">{{ tier_counts.geometric }}</span></a>
+        <a class="btn btn-default {% if group == 'secondary' %}active btn-primary{% endif %}"
+           href="?group=secondary&amp;unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}">
+          {% trans "Secondary" %} <span class="badge">{{ tier_counts.secondary }}</span></a>
+      </div>
+      <span class="text-muted" style="margin-left: 12px;">
+        {% trans "Primary = output, flatness, symmetry, energy (TG-142 drift sentinels)." %}
+      </span>
     </div>
 
     <form class="form-inline" method="get" style="margin-bottom: 12px;">
@@ -111,11 +142,11 @@
       <nav>
         <ul class="pagination">
           {% if page_obj.has_previous %}
-            <li><a href="?unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}&amp;page={{ page_obj.previous_page_number }}">&laquo;</a></li>
+            <li><a href="?group={{ group }}&amp;unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}&amp;page={{ page_obj.previous_page_number }}">&laquo;</a></li>
           {% endif %}
           <li class="active"><a href="#">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</a></li>
           {% if page_obj.has_next %}
-            <li><a href="?unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}&amp;page={{ page_obj.next_page_number }}">&raquo;</a></li>
+            <li><a href="?group={{ group }}&amp;unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}&amp;page={{ page_obj.next_page_number }}">&raquo;</a></li>
           {% endif %}
         </ul>
       </nav>

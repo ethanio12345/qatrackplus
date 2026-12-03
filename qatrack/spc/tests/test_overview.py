@@ -205,20 +205,20 @@ class TestNavigation(OverviewBase):
     def test_nav_entry_for_permitted_user(self):
         _tracked_series("navseries", "CST15", n=12)
         html = _render_nav("site_base.html", self.user)
-        assert reverse("spc:overview") in html
+        assert reverse("spc:dashboard") in html
 
     def test_nav_entry_hidden_without_permission(self):
         nobody = _chart_user(name="nonav", with_perm=False)
         html = _render_nav("site_base.html", nobody)
-        assert reverse("spc:overview") not in html
+        assert reverse("spc:dashboard") not in html
 
     def test_homepage_quick_link_gated(self):
         _tracked_series("homeseries", "LA414", n=12)
         permitted = _render_nav("homepage.html", self.user)
-        assert reverse("spc:overview") in permitted
+        assert reverse("spc:dashboard") in permitted
         nobody = _chart_user(name="nohome", with_perm=False)
         plain = _render_nav("homepage.html", nobody)
-        assert reverse("spc:overview") not in plain
+        assert reverse("spc:dashboard") not in plain
 
     def test_urls_resolve_under_prefix(self):
         """Under a deployment prefix the WSGI handler sets the script prefix
@@ -229,7 +229,8 @@ class TestNavigation(OverviewBase):
 
         set_script_prefix("/qatrack")
         try:
-            assert url_reverse("spc:overview") == "/qatrack/spc/"
+            assert url_reverse("spc:dashboard") == "/qatrack/spc/"
+            assert url_reverse("spc:overview") == "/qatrack/spc/overview/"
             assert url_reverse("spc:series-chart", args=[1]) == "/qatrack/spc/series/1/"
         finally:
             set_script_prefix("")

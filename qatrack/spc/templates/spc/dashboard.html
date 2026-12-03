@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block head_title %}{% trans "SPC — equipment dashboards" %}{% endblock %}
+
+{% block body %}
+<div class="row">
+  <div class="col-md-12">
+    <div class="page-header">
+      <h1>{% trans "SPC — equipment dashboards" %}</h1>
+    </div>
+
+    <div class="row">
+      {% for card in cards %}
+        <div class="col-md-4">
+          <div class="panel {% if card.action or card.red_amber %}panel-danger{% elif card.warn %}panel-warning{% else %}panel-default{% endif %}">
+            <div class="panel-heading">
+              <h3 class="panel-title"><a href="{% url 'spc:class-table' card.slug %}">{{ card.label }}</a></h3>
+            </div>
+            <div class="panel-body">
+              <p>{{ card.n_units }} {% trans "units" %}, {{ card.n_series }} {% trans "series" %}</p>
+              <p>
+                {% if card.action %}<span class="label label-danger">{{ card.action }} action</span>{% endif %}
+                {% if card.warn %}<span class="label label-warning">{{ card.warn }} warn</span>{% endif %}
+                {% if card.red_amber %}<span class="label label-danger">{{ card.red_amber }} red/amber</span>{% endif %}
+                {% if card.noise %}<span class="label label-warning">{{ card.noise }} noise</span>{% endif %}
+                {% if card.candidates %}<span class="label label-default">{{ card.candidates }} candidates</span>{% endif %}
+                {% if not card.action and not card.warn and not card.red_amber and not card.noise and not card.candidates %}
+                  <span class="text-muted">{% trans "all quiet" %}</span>
+                {% endif %}
+              </p>
+              <a class="btn btn-default btn-xs" href="{% url 'spc:class-table' card.slug %}">{% trans "open" %}</a>
+              <a class="btn btn-default btn-xs" href="{% url 'spc:review-class' card.slug %}">{% trans "review" %}</a>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+
+    {% if matrix_cols %}
+      <h2>
+        {% trans "Treatment — drift sentinels" %}
+        <small class="text-muted">{% trans "worst current state per machine — the TG-142 primary indicators" %}</small>
+      </h2>
+      <table class="table table-condensed table-hover" style="max-width: 900px;">
+        <thead>
+          <tr>
+            <th>{% trans "Machine" %}</th>
+            {% for col in matrix_cols %}<th>{{ col.label }}</th>{% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in matrix_machines %}
+            <tr>
+              <th><a href="{% url 'spc:class-table' 'treatment' %}?unit={{ m.pk }}">{{ m.name }}</a></th>
+              {% for cell in m.cells %}
+                <td>
+                  {% if cell.n %}
+                    <a href="{% url 'spc:class-table' 'treatment' %}?unit={{ m.pk }}"
+                       title="{{ cell.n }} series">
+                      <span class="label {% if cell.status == 'action' %}label-danger{% elif cell.status == 'warn' %}label-warning{% elif cell.status == 'ok' %}label-success{% else %}label-default{% endif %}">
+                        {{ cell.status }}{% if cell.red_amber %} · red/amber{% endif %}
+                      </span>
+                    </a>
+                  {% else %}
+                    <span class="text-muted">—</span>
+                  {% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="text-muted">
+        {% trans "Red/amber marks series whose forecast crosses an action level soon. Hidden: decommissioned and fixture units (scope.yaml)." %}
+      </p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

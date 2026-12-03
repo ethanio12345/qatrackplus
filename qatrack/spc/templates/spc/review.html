@@ -10,6 +10,16 @@
       <h1>{% trans "SPC — weekly physics review" %} <small><a href="{% url 'spc:overview' %}">{% trans "overview" %}</a></small></h1>
     </div>
 
+    {% if class_tabs %}
+      <ul class="nav nav-tabs" style="margin-bottom: 12px;">
+        {% for slug, label in class_tabs %}
+          <li {% if slug == class_slug %}class="active"{% endif %}>
+            <a href="{% if slug == 'all' %}{% url 'spc:review' %}{% else %}{% url 'spc:review-class' slug %}{% endif %}">{{ label }}</a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
     <h2>{% trans "Red / amber series" %}</h2>
     {% if red_amber %}
       <table class="table table-condensed table-hover">

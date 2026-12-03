@@ -6,6 +6,7 @@ test list name starts with a configured area prefix, the Test is numeric
 string/boolean/upload tests and serials are therefore excluded by construction.
 """
 
+import fnmatch
 import functools
 import re
 from dataclasses import dataclass, field
@@ -101,6 +102,136 @@ def load_scope(path=None):
             )
         )
     return raw.get("defaults", {"hampel_window": 21, "hampel_k": 3.0}), areas
+
+
+@dataclass
+class DashboardClass:
+    slug: str
+    label: str
+    unit_types: list
+
+
+@dataclass
+class DashboardConfig:
+    classes: list
+    hidden: list
+    tiers: dict  # slug -> [fnmatch patterns] ("primary", "geometric"; rest → secondary)
+    matrix: dict  # class slug -> [{label, patterns}] sentinel columns
+
+
+def _fnmatch_to_regex(pattern):
+    """fnmatch pattern → anchored case-insensitive regex (for SQL __regex)."""
+    out = []
+    for ch in pattern.lower():
+        if ch == "*":
+            out.append(".*")
+        elif ch == "?":
+            out.append(".")
+        else:
+            out.append(re.escape(ch))
+    return "^%s$" % "".join(out)
+
+
+def patterns_to_regex(patterns):
+    """Combined anchored regex matching ANY of the fnmatch patterns."""
+    return "^(?:%s)$" % "|".join(_fnmatch_to_regex(p) for p in patterns)
+
+
+def _series_text(metric_family, test_name):
+    return "%s %s" % ((metric_family or "").lower(), (test_name or "").lower())
+
+
+@functools.lru_cache(maxsize=1)
+def load_dashboard_config(path=None):
+    """Parse the ``dashboard:`` section of ``scope.yaml`` (cached).
+
+    Returns a DashboardConfig: ``classes`` an ordered list of DashboardClass;
+    ``hidden`` a list of unit-name prefixes whose series are excluded from
+    DASHBOARD surfaces only (presentation hiding — the engine keeps tracking
+    them); ``tiers`` maps metric tier → fnmatch patterns on metric_family
+    (anything unmatched is "secondary"); ``matrix`` maps class slug → the
+    sentinel columns shown on the landing page's machine × metric matrix.
+    """
+    raw = yaml.safe_load((path or SCOPE_YAML).read_text())
+    dash = raw.get("dashboard", {}) or {}
+    classes = []
+    for slug, cfg in (dash.get("classes") or {}).items():
+        classes.append(
+            DashboardClass(
+                slug=slug,
+                label=cfg.get("label", slug.title()),
+                unit_types=list(cfg.get("unit_types", [])),
+            )
+        )
+    return DashboardConfig(
+        classes=classes,
+        hidden=list(dash.get("hidden_units", [])),
+        tiers=dict(dash.get("tiers", {}) or {}),
+        matrix=dict(dash.get("matrix", {}) or {}),
+    )
+
+
+def dashboard_class_for(unit_type_name):
+    """Slug of the dashboard class a UnitType belongs to (None → 'other')."""
+    for cls in load_dashboard_config().classes:
+        if unit_type_name in cls.unit_types:
+            return cls.slug
+    return None
+
+
+def hidden_units_q(prefix=""):
+    """A negated Q object excluding hidden units (name-prefix match).
+
+    ``prefix`` adapts the join path to the model at hand ("" for SpcSeries,
+    "series__" for SpcForecast / SpcPoint).
+    """
+    from django.db.models import Q
+
+    excluded = Q()
+    for unit_prefix in load_dashboard_config().hidden:
+        excluded |= Q(**{f"{prefix}unit__name__istartswith": unit_prefix})
+    return ~excluded
+
+
+def metric_tier(metric_family, test_name=""):
+    """'primary' | 'geometric' | 'secondary' for a series (first match wins).
+
+    Patterns are fnmatch against the metric_family (falling back to the test
+    name when the family is empty). Evaluation order follows the config's
+    ``tiers:`` block (primary, explicit secondary, geometric) so per-leaf MLC
+    detail stays secondary even though bank-level MLC is geometric; anything
+    unmatched is secondary.
+    """
+    text = (metric_family or "").lower() or (test_name or "").lower()
+    for tier in ("primary", "secondary", "geometric"):
+        for pattern in load_dashboard_config().tiers.get(tier, []):
+            if fnmatch.fnmatch(text, pattern.lower()):
+                return tier
+    return "secondary"
+
+
+def tier_q(tier):
+    """Q object matching a metric tier in SQL (metric_family OR test name)."""
+    return patterns_q(load_dashboard_config().tiers.get(tier, []))
+
+
+def patterns_q(patterns):
+    """Q object matching ANY fnmatch pattern (metric_family OR test name)."""
+    from django.db.models import Q
+
+    regex = patterns_to_regex(patterns)
+    return Q(metric_family__iregex=regex) | Q(test__name__iregex=regex)
+
+
+def matrix_columns(class_slug):
+    """Sentinel columns [{label, patterns}] for a class's landing matrix."""
+    return list(load_dashboard_config().matrix.get(class_slug, []))
+
+
+def series_matches(series, patterns):
+    """True when the series' metric_family (or test name) matches any pattern."""
+    text = (series.metric_family or "").lower() or (series.test.name or "").lower()
+    return any(fnmatch.fnmatch(text, p.lower()) for p in patterns)
 
 
 def energy_from_slug(slug):

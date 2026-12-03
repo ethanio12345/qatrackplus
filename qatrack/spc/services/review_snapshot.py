@@ -10,10 +10,10 @@ import logging
 import os
 from collections import namedtuple
 
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Q
 from django.utils import timezone
 
-from qatrack.spc import models
+from qatrack.spc import models, scope
 from qatrack.spc.services import inference as inference_service
 
 logger = logging.getLogger("qatrack")
@@ -21,8 +21,20 @@ logger = logging.getLogger("qatrack")
 Bucket = namedtuple("Bucket", ["label", "contexts", "cutoff"])
 
 
-def review_context():
-    """Everything the weekly review page (and its snapshot) renders."""
+def review_context(class_unit_types=None):
+    """Everything the weekly review page (and its snapshot) renders.
+
+    ``class_unit_types`` scopes the sections to one equipment class (the
+    review page's class tabs); None renders across all classes. Hidden units
+    (decommissioned / fixtures) are always excluded — presentation only.
+    """
+    class_unit_types = class_unit_types or None
+    class_q_unit = Q()  # models with a direct unit FK (SpcSeries, SpcEvent)
+    class_q_series = Q()  # models reaching the unit through series
+    if class_unit_types:
+        class_q_unit &= Q(unit__type__name__in=class_unit_types)
+        class_q_series &= Q(series__unit__type__name__in=class_unit_types)
+
     # red/amber: latest forecast row per series (others are history)
     red_amber, seen = [], set()
     for row in (
@@ -30,8 +42,11 @@ def review_context():
             state__in=(
                 models.SpcForecast.STATE_RED,
                 models.SpcForecast.STATE_AMBER,
-            )
+            ),
+            series__enabled=True,
         )
+        .filter(scope.hidden_units_q("series__"))
+        .filter(class_q_series)
         .select_related("series", "series__unit")
         .order_by("series_id", "-as_of")
     ):
@@ -45,6 +60,8 @@ def review_context():
             status=models.SpcEvent.STATUS_CANDIDATE,
             source=models.SpcEvent.SOURCE_INFERRED,
         )
+        .filter(scope.hidden_units_q())
+        .filter(class_q_unit)
         .select_related("unit")
         .order_by("-date")[:50]
     )
@@ -69,6 +86,8 @@ def review_context():
             enabled=True,
             signals__noise_changed=True,
         )
+        .filter(scope.hidden_units_q())
+        .filter(class_q_unit)
         .distinct()
         .select_related("unit")[:40]
     )
@@ -76,6 +95,8 @@ def review_context():
     # filtered-value summary per unit
     filtered_summary = list(
         models.SpcPoint.objects.filter(filtered=True)
+        .filter(scope.hidden_units_q("series__"))
+        .filter(class_q_series)
         .values("series__unit__name", "series__unit__pk")
         .annotate(n=Count("id"))
         .order_by("-n")[:20]

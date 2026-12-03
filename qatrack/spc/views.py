@@ -33,13 +33,14 @@ from django.db.models import (
     Value,
     When,
 )
-from django.http import HttpResponseForbidden
+from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 
-from qatrack.spc import charting, models
+from qatrack.spc import charting, models, scope
 from qatrack.spc.engine import forecast as fc_engine
+from qatrack.spc.scope import load_dashboard_config
 from qatrack.spc.services import events as events_service
 from qatrack.spc.services import review_snapshot as review_snapshot_service
 from qatrack.spc.services.inference import coincidence_scan, local_date
@@ -76,11 +77,14 @@ def user_can_view_charts(user):
 
 
 def _overview_queryset():
-    """The annotated series registry behind the overview page.
+    """The annotated series registry behind the dashboard surfaces.
 
     One query: open-segment state, latest signal outcome, noise-changed
     existence, filtered count, latest affecting event and forecast state all
     arrive as annotations so an 8k-series registry renders in pages.
+    Hidden units (scope.yaml ``dashboard.hidden_units`` — decommissioned and
+    fixture machines) are excluded here: DASHBOARD surfaces only, the engine
+    keeps tracking them.
     """
     seg = models.SpcSegment.objects.filter(series=OuterRef("pk")).order_by(
         "-valid_from"
@@ -101,7 +105,7 @@ def _overview_queryset():
         output_field=IntegerField(),
     )
     qs = (
-        models.SpcSeries.objects.filter(enabled=True)
+        models.SpcSeries.objects.filter(scope.hidden_units_q(), enabled=True)
         .select_related("unit", "test")
         .annotate(
             floor=floor,
@@ -139,17 +143,176 @@ def _overview_queryset():
     )
 
 
+CLASS_ORDER = ("treatment", "simulation", "dosimetry", "other")
+
+#: worst-first ranking of display_status for matrix cells
+_STATUS_RANK = {"insufficient": 0, "no_signal": 1, "ok": 2, "warn": 3, "action": 4}
+
+
+def _series_class(series):
+    return scope.dashboard_class_for(series.unit.type.name) or "other"
+
+
+def _group_rows_by_class(rows):
+    """Ordered [(slug, label, rows)] with empty groups dropped."""
+    grouped = {slug: [] for slug in CLASS_ORDER}
+    labels = {slug: slug.title() for slug in CLASS_ORDER}
+    for cls in load_dashboard_config().classes:
+        labels[cls.slug] = cls.label
+    for row in rows:
+        grouped[_series_class(row)].append(row)
+    return [
+        (slug, labels[slug], grouped[slug]) for slug in CLASS_ORDER if grouped[slug]
+    ]
+
+
+def _matrix_data(class_slug="treatment"):
+    """Machine × sentinel matrix for the landing page.
+
+    Returns (columns, machines): columns = [{label, patterns}]; machines =
+    [{pk, name, cells}] with ``cells`` a LIST aligned to the columns order —
+    each cell {label, status, red_amber, n} carries the worst current
+    display_status across the machine's series matching that sentinel.
+    Only machines with at least one sentinel-matching series appear.
+    """
+    cols = scope.matrix_columns(class_slug)
+    if not cols:
+        return [], []
+    cls = next(
+        (c for c in load_dashboard_config().classes if c.slug == class_slug), None
+    )
+    if cls is None:
+        return cols, []
+    union_q = Q()
+    for col in cols:
+        union_q |= scope.patterns_q(col["patterns"])
+    rows = list(
+        _overview_queryset()
+        .filter(unit__type__name__in=cls.unit_types)
+        .filter(union_q)
+        .order_by("unit__name", "name")
+    )
+    machines = {}
+    for row in rows:
+        machine = machines.setdefault(
+            row.unit.pk,
+            {
+                "pk": row.unit.pk,
+                "name": row.unit.name,
+                "cells": [
+                    {
+                        "label": col["label"],
+                        "status": "insufficient",
+                        "red_amber": False,
+                        "n": 0,
+                    }
+                    for col in cols
+                ],
+            },
+        )
+        for cell, col in zip(machine["cells"], cols):
+            if not scope.series_matches(row, col["patterns"]):
+                continue
+            cell["n"] += 1
+            # "no signal yet" is healthy on the sentinel board
+            status = "ok" if row.display_status == "no_signal" else row.display_status
+            if _STATUS_RANK.get(status, 0) > _STATUS_RANK.get(cell["status"], 0):
+                cell["status"] = status
+            if row.forecast_state in ("red", "amber"):
+                cell["red_amber"] = True
+    ordered = sorted(machines.values(), key=lambda m: m["name"].lower())
+    return cols, ordered
+
+
 @login_required
 @xframe_options_sameorigin
-def overview(request):
-    """Series overview grouped by machine, filterable, paginated (6.0)."""
+def dashboard(request):
+    """SPC landing page: one card per equipment class — treatment /
+    simulation / dosimetry — with the numbers that matter, plus the
+    machine × sentinel matrix (output / flatness / symmetry / energy) that
+    surfaces the TG-142 drift indicators first."""
     if not user_can_view_charts(request.user):
         return HttpResponseForbidden("SPC chart access required.")
 
+    classes = load_dashboard_config().classes
+    cards = []
+    candidates_qs = models.SpcEvent.objects.filter(
+        status=models.SpcEvent.STATUS_CANDIDATE,
+        source=models.SpcEvent.SOURCE_INFERRED,
+    )
+    for cls in classes:
+        qs = _overview_queryset().filter(unit__type__name__in=cls.unit_types)
+        agg = qs.aggregate(
+            n_series=Count("id"),
+            n_units=Count("unit", distinct=True),
+            action=Count("id", filter=Q(latest_status="action")),
+            warn=Count("id", filter=Q(latest_status="warn")),
+            red_amber=Count("id", filter=Q(forecast_state__in=("red", "amber"))),
+            noise=Count("id", filter=Q(noise_changed=True)),
+        )
+        cards.append(
+            {
+                "slug": cls.slug,
+                "label": cls.label,
+                "n_units": agg["n_units"],
+                "n_series": agg["n_series"],
+                "action": agg["action"],
+                "warn": agg["warn"],
+                "red_amber": agg["red_amber"],
+                "noise": agg["noise"],
+                "candidates": candidates_qs.filter(
+                    unit__type__name__in=cls.unit_types
+                ).count(),
+            }
+        )
+    cols, machines = _matrix_data("treatment")
+    return render(
+        request,
+        "spc/dashboard.html",
+        {"cards": cards, "matrix_cols": cols, "matrix_machines": machines},
+    )
+
+
+@login_required
+@xframe_options_sameorigin
+def class_table(request, slug="all"):
+    """Series table scoped to one equipment class (treatment / simulation /
+    dosimetry, or ``all``): grouped by machine, filterable, paginated, and
+    split into metric-prominence tiers — primary drift sentinels (output,
+    flatness, symmetry, energy) first, geometric next, the rest secondary."""
+    if not user_can_view_charts(request.user):
+        return HttpResponseForbidden("SPC chart access required.")
+
+    classes = load_dashboard_config().classes
+    cls = next((c for c in classes if c.slug == slug), None)
+    if slug != "all" and cls is None:
+        raise Http404("Unknown equipment class.")
+
     series_qs = _overview_queryset()
+    if cls is not None:
+        series_qs = series_qs.filter(unit__type__name__in=cls.unit_types)
     unit = request.GET.get("unit") or ""
     tier = request.GET.get("tier") or ""
     status = request.GET.get("status") or ""
+    group = request.GET.get("group") or "all"
+
+    # metric-prominence tiers (primary wins over geometric; secondary is the
+    # explicit list plus everything unmatched). Default view = ALL so nothing
+    # disappears; the pills narrow to the drift sentinels.
+    tier_qs = {
+        "primary": scope.tier_q("primary"),
+        "geometric": scope.tier_q("geometric") & ~scope.tier_q("primary"),
+        "secondary": ~scope.tier_q("primary") & ~scope.tier_q("geometric"),
+    }
+    if group not in tier_qs:
+        group = "all"
+    else:
+        series_qs = series_qs.filter(tier_qs[group])
+    tier_counts = {
+        "primary": series_qs.filter(tier_qs["primary"]).count(),
+        "geometric": series_qs.filter(tier_qs["geometric"]).count(),
+        "secondary": series_qs.filter(tier_qs["secondary"]).count(),
+    }
     if unit:
         series_qs = series_qs.filter(unit__pk=unit)
     if tier:
@@ -162,7 +325,8 @@ def overview(request):
 
     context = {
         "page_obj": page,
-        "units": models.SpcSeries.objects.filter(enabled=True)
+        "units": models.SpcSeries.objects.filter(scope.hidden_units_q(), enabled=True)
+        .filter(**({"unit__type__name__in": cls.unit_types} if cls else {}))
         .values_list("unit__pk", "unit__name")
         .distinct()
         .order_by("unit__name"),
@@ -177,6 +341,11 @@ def overview(request):
         "unit": unit,
         "tier": tier,
         "status": status,
+        "group": group,
+        "tier_counts": tier_counts,
+        "class_slug": slug,
+        "class_label": cls.label if cls else "All equipment",
+        "class_tabs": [(c.slug, c.label) for c in classes] + [("all", "All")],
     }
     return render(request, "spc/overview.html", context)
 
@@ -263,6 +432,7 @@ def series_chart(request, pk):
         "forecast": forecast_row,
         "crossings": crossings,
         "candidates": candidates,
+        "metric_tier": scope.metric_tier(series.metric_family, series.test.name),
     }
     return render(request, "spc/series_chart.html", context)
 
@@ -314,14 +484,17 @@ def _series_deltas(event):
 
 @login_required
 @xframe_options_sameorigin
-def weekly_review(request):
+def weekly_review(request, class_slug=None):
     """Weekly physics review (task 6.2 / design D7): red/amber table, ranked
     candidates with coincidences in age buckets (the first-recompute backlog
     is large — bulk dismiss keeps day one usable), noise-changed signals,
     filtered-value summaries and the fleet heatmap. Gated to
-    ``SPC_REVIEW_GROUPS``."""
+    ``SPC_REVIEW_GROUPS``. Class tabs scope the page (Treatment default)."""
     if not user_is_reviewer(request.user):
         return HttpResponseForbidden("SPC review access required.")
+
+    classes = load_dashboard_config().classes
+    cls = next((c for c in classes if c.slug == class_slug), None)
 
     if request.method == "POST" and request.POST.get("action") == "dismiss":
         pks = [int(pk) for pk in request.POST.getlist("pks")]
@@ -336,10 +509,16 @@ def weekly_review(request):
                 )
                 dismissed += 1
         messages.success(request, "Dismissed %d candidate(s)." % dismissed)
+        if cls is not None:
+            return redirect("spc:review-class", class_slug=cls.slug)
         return redirect("spc:review")
 
     # same context the Mon 06:30 snapshot renders (services/review_snapshot)
-    context = review_snapshot_service.review_context()
+    context = review_snapshot_service.review_context(
+        cls.unit_types if cls is not None else None
+    )
+    context["class_slug"] = cls.slug if cls is not None else "all"
+    context["class_tabs"] = [(c.slug, c.label) for c in classes] + [("all", "All")]
     return render(request, "spc/review.html", context)
 
 

@@ -12,8 +12,11 @@ from qatrack.spc import views
 app_name = "spc"
 
 urlpatterns = [
-    path("", views.overview, name="overview"),
+    path("", views.dashboard, name="dashboard"),
+    path("overview/", views.class_table, name="overview"),
+    path("class/<slug:slug>/", views.class_table, name="class-table"),
     path("review/", views.weekly_review, name="review"),
+    path("review/<slug:class_slug>/", views.weekly_review, name="review-class"),
     path("series/<int:pk>/", views.series_chart, name="series-chart"),
     path(
         "events/<int:pk>/confirm/",

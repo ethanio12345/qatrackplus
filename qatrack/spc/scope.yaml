@@ -123,3 +123,103 @@ areas:
 
 # Excluded by design (not listed above): HDR (5.Tmt.HDR.*), task IDs,
 # string/boolean/upload tests, serial numbers, Ancillary.
+
+# Dashboard equipment classes (presentation only — the engine is unaffected).
+# Maps QATrack+ UnitType names to a dashboard class; UnitTypes not listed
+# here fall under "other" on the landing page. Units are hidden by NAME
+# PREFIX (names carry serial suffixes, e.g. "LA414: H191733") — hiding is
+# presentation-only: the engine keeps ingesting and tracking them, history
+# stays intact.
+dashboard:
+  classes:
+    treatment:
+      label: "Treatment"
+      unit_types: ["TrueBeam", "Treatment LINAC", "Xstrahl"]
+    simulation:
+      label: "Simulation"
+      unit_types: ["SOMATOM Definition AS", "Imaging Device"]
+    dosimetry:
+      label: "Dosimetry equipment"
+      unit_types:
+        - "CPMCC Field Ion Chamber"
+        - "Reference / Scanning Chamber"
+        - "Secondary Standard Chamber"
+        - "Farmer"
+        - "Roos"
+        - "BCHC Chamber / Electrometer"
+  hidden_units:
+    - "LA414"      # decommissioned
+    - "LA512"      # decommissioned
+    - "TestLinac"  # test fixture units
+    - "test"
+
+  # Metric prominence tiers (fnmatch on metric_family, first match wins;
+  # anything unmatched is "secondary"). Grounded in TG-142 / MPPG 8.b and the
+  # linac SPC literature: output constancy, flatness, symmetry and beam
+  # quality are the drift sentinels; geometry (centre, isocentre, MLC/jaw,
+  # couch) is next; profile shape detail, plan constancy and per-leaf MLC are
+  # secondary.
+  tiers:
+    primary:
+      - "*dose_output"
+      - "*beamoutputchange"
+      - "*output_constancy*"
+      - "output"
+      - "*_flatness*"
+      - "*flatness*"
+      - "*beamuniformitychange"
+      - "*uniformity*"
+      - "*symmetry*"
+      - "*energy_factor"
+      - "*beam_quality*"
+      - "hu_trends*"
+      - "*noise*"
+      - "sr_90_constancy*"
+      - "pre_irradiation_leakage*"
+    # explicit secondary is evaluated BEFORE geometric so per-leaf detail
+    # stays collapsed even though bank-level MLC is geometric
+    secondary:
+      - "*mlcposition*mlcleaf*"
+    geometric:
+      - "*center_*"
+      - "*beamcentershift*"
+      - "*isocent*"
+      - "*winston_lutz*"
+      - "*mlcgroup_mlc*"
+      - "*mlc_*"
+      - "*picket_fence*"
+      - "*jaw*"
+      - "gantrygroup_*"
+      - "*couchgroup_*"
+      - "*rotationoffset*"
+      - "*laser*"
+      - "*distortion*"
+      - "*slice_width*"
+      - "*coincidence*"
+      - "*exactrac*"
+
+  # Landing-page sentinel columns per class (the machine × metric matrix).
+  matrix:
+    treatment:
+      - label: Output
+        patterns: ["*dose_output", "*beamoutputchange", "*output_constancy*", "output"]
+      - label: Flatness
+        patterns: ["*_flatness*", "*beamuniformitychange"]
+      - label: Symmetry
+        patterns: ["*symmetry*"]
+      - label: Energy
+        patterns: ["*energy_factor", "*beam_quality*"]
+    simulation:
+      - label: HU constancy
+        patterns: ["hu_*", "*_hu"]
+      - label: Noise
+        patterns: ["*noise*"]
+      - label: Uniformity
+        patterns: ["*uniformity*"]
+    dosimetry:
+      - label: SR-90 constancy
+        patterns: ["sr_90_constancy*"]
+      - label: Leakage
+        patterns: ["pre_irradiation_leakage*"]
+
+

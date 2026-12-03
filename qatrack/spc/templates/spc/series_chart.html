@@ -9,7 +9,11 @@
     <div class="page-header">
       <h1>
         {{ series.unit.name }} — {{ series.name }}
-        <small>{{ series.tier }} · <a href="{% url 'spc:overview' %}">{% trans "back to overview" %}</a></small>
+        <small>
+          {{ series.tier }}
+          {% if metric_tier %}<span class="label label-{% if metric_tier == 'primary' %}primary{% elif metric_tier == 'geometric' %}info{% else %}default{% endif %}">{{ metric_tier }}</span>{% endif %}
+          · <a href="{% url 'spc:overview' %}">{% trans "back to overview" %}</a>
+        </small>
       </h1>
     </div>
 
