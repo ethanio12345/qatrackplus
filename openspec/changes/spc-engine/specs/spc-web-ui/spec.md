@@ -18,9 +18,9 @@ sigma and clean point count, the provisional/re-estimated/full baseline mode, th
 per-point signal outcome (ok, warn, action, or insufficient), any noise-changed flag, the
 count of filtered values, and the most recent event affecting the series. The page SHALL
 support filtering by unit, cadence tier and signal status, SHALL link each series to its
-chart view, and SHALL indicate forecast state as "not forecast yet" until forecasting is
-available. Series whose segment has fewer points than its tier floor SHALL be shown as
-insufficient rather than given a centre or sigma. Access SHALL be restricted to users with
+chart view, and SHALL indicate the series' forecast state (ok, amber, red, insufficient
+or not forecast). Series whose segment has fewer points than its tier floor SHALL be
+shown as insufficient rather than given a centre or sigma. Access SHALL be restricted to users with
 chart-view permission.
 
 #### Scenario: Physicist sees machine state at a glance
@@ -31,7 +31,7 @@ chart-view permission.
 #### Scenario: Short segment is honest
 
 - **WHEN** a series' open segment has 4 clean points on a daily cadence
-- **THEN** the overview shows insufficient rather than a centre or sigma, and the forecast column reads not forecast yet
+- **THEN** the overview shows insufficient rather than a centre or sigma
 
 #### Scenario: Unauthorised user cannot open the overview
 
