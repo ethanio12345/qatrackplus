@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block head_title %}{% trans "SPC — series overview" %}{% endblock %}
+
+{% block body %}
+<div class="row">
+  <div class="col-md-12">
+    <div class="page-header">
+      <h1>{% trans "SPC — series overview" %} <small>{{ paginator.count }} series</small></h1>
+    </div>
+
+    <form class="form-inline" method="get" style="margin-bottom: 12px;">
+      <label class="sr-only" for="id_unit">{% trans "Unit" %}</label>
+      <select name="unit" id="id_unit" class="form-control input-sm">
+        <option value="">{% trans "All units" %}</option>
+        {% for pk, name in units %}
+          <option value="{{ pk }}" {% if unit == pk|stringformat:"s" %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+      <label class="sr-only" for="id_tier">{% trans "Tier" %}</label>
+      <select name="tier" id="id_tier" class="form-control input-sm">
+        <option value="">{% trans "All tiers" %}</option>
+        {% for value, label in tiers %}
+          <option value="{{ value }}" {% if tier == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <label class="sr-only" for="id_status">{% trans "Status" %}</label>
+      <select name="status" id="id_status" class="form-control input-sm">
+        <option value="">{% trans "All statuses" %}</option>
+        {% for value, label in status_choices %}
+          <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary btn-sm">{% trans "Filter" %}</button>
+      <a class="btn btn-default btn-sm" href="{% url 'spc:overview' %}">{% trans "Reset" %}</a>
+    </form>
+
+    {% regroup page_obj.object_list by unit.name as unit_groups %}
+    {% for unit_group in unit_groups %}
+      <h3>{{ unit_group.grouper }}</h3>
+      <table class="table table-condensed table-hover">
+        <thead>
+          <tr>
+            <th>{% trans "Series" %}</th>
+            <th>{% trans "Tier" %}</th>
+            <th>{% trans "Centre" %}</th>
+            <th>{% trans "σ" %}</th>
+            <th>{% trans "Clean pts" %}</th>
+            <th>{% trans "Baseline" %}</th>
+            <th>{% trans "Latest signal" %}</th>
+            <th>{% trans "Noise" %}</th>
+            <th>{% trans "Filtered" %}</th>
+            <th>{% trans "Last event" %}</th>
+            <th>{% trans "Forecast" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in unit_group.list %}
+            <tr>
+              <td><a href="{% url 'spc:series-chart' s.pk %}">{{ s.name }}</a></td>
+              <td>{{ s.tier }}</td>
+              <td>
+                {% if s.display_status == "insufficient" %}
+                  <span class="text-muted">{% trans "insufficient" %}</span>
+                {% else %}
+                  {{ s.seg_centre|floatformat:4 }}
+                {% endif %}
+              </td>
+              <td>
+                {% if s.display_status != "insufficient" %}{{ s.seg_sigma|floatformat:4 }}{% endif %}
+              </td>
+              <td>{{ s.seg_n|default_if_none:"—" }}</td>
+              <td>
+                {% if s.seg_mode %}
+                  {{ s.seg_mode }}{% if s.settled %} <span class="label label-default">{% trans "settled" %}</span>{% endif %}
+                {% endif %}
+              </td>
+              <td>
+                {% if s.display_status == "insufficient" %}
+                  —
+                {% elif s.display_status == "no_signal" %}
+                  <span class="text-muted">{% trans "no signal" %}</span>
+                {% elif s.display_status == "action" %}
+                  <span class="label label-danger">{{ s.display_status }}</span>
+                {% elif s.display_status == "warn" %}
+                  <span class="label label-warning">{{ s.display_status }}</span>
+                {% else %}
+                  <span class="label label-success">{{ s.display_status }}</span>
+                {% endif %}
+              </td>
+              <td>{% if s.noise_changed %}<span class="label label-warning">{% trans "noise" %}</span>{% endif %}</td>
+              <td>{{ s.filtered_count }}</td>
+              <td>{{ s.last_event|default_if_none:"—" }}</td>
+              <td>
+                {% if s.forecast_state %}
+                  <span class="label {% if s.forecast_state == 'red' %}label-danger{% elif s.forecast_state == 'amber' %}label-warning{% else %}label-default{% endif %}">{{ s.forecast_state }}</span>
+                {% else %}
+                  <span class="text-muted">{% trans "not forecast" %}</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% empty %}
+      <p class="text-muted">{% trans "No series match the current filters." %}</p>
+    {% endfor %}
+
+    {% if page_obj.paginator.num_pages > 1 %}
+      <nav>
+        <ul class="pagination">
+          {% if page_obj.has_previous %}
+            <li><a href="?unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}&amp;page={{ page_obj.previous_page_number }}">&laquo;</a></li>
+          {% endif %}
+          <li class="active"><a href="#">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</a></li>
+          {% if page_obj.has_next %}
+            <li><a href="?unit={{ unit }}&amp;tier={{ tier }}&amp;status={{ status }}&amp;page={{ page_obj.next_page_number }}">&raquo;</a></li>
+          {% endif %}
+        </ul>
+      </nav>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

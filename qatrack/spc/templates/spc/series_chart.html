@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block head_title %}{% trans "SPC —" %} {{ series.name }}{% endblock %}
+
+{% block body %}
+<div class="row">
+  <div class="col-md-12">
+    <div class="page-header">
+      <h1>
+        {{ series.unit.name }} — {{ series.name }}
+        <small>{{ series.tier }} · <a href="{% url 'spc:overview' %}">{% trans "back to overview" %}</a></small>
+      </h1>
+    </div>
+
+    <img src="{{ png_uri }}" class="img-responsive" alt="{{ series.name }} SPC chart">
+
+    <div class="row" style="margin-top: 16px;">
+      <div class="col-md-6">
+        <h3>{% trans "Forecast crossings" %}</h3>
+        {% if crossings %}
+          <table class="table table-condensed">
+            <thead>
+              <tr><th>{% trans "Level" %}</th><th>P(≤7 d)</th><th>P(≤30 d)</th><th>{% trans "Median" %}</th><th>{% trans "Earliest" %}</th></tr>
+            </thead>
+            <tbody>
+              {% for level, rec in crossings.items %}
+                <tr>
+                  <td>{{ level }}</td>
+                  <td>{{ rec.p_within_7d|floatformat:2 }}</td>
+                  <td>{{ rec.p_within_30d|floatformat:2 }}</td>
+                  <td>{{ rec.median_date|default_if_none:"—" }}</td>
+                  <td>{{ rec.p05_date|default_if_none:"—" }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% if forecast.selection.no_crossing_forecast %}
+            <p class="text-muted">{% trans "No crossing forecast within the horizon." %}</p>
+          {% endif %}
+        {% else %}
+          <p class="text-muted">{% trans "Not forecast." %}</p>
+        {% endif %}
+      </div>
+
+      <div class="col-md-6">
+        <h3>{% trans "Explain this step" %}</h3>
+        {% if candidates %}
+          <p class="text-muted">{% trans "Unexplained steps on this series — confirm or reject each:" %}</p>
+          <ul class="list-group">
+            {% for ev in candidates %}
+              <li class="list-group-item">
+                <a href="{% url 'spc:event-confirm' ev.pk %}">
+                  {{ ev.date }} — {{ ev.get_type_display }}
+                </a>
+                {% if ev.note %}<br><small class="text-muted">{{ ev.note|truncatewords:14 }}</small>{% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="text-muted">{% trans "No unexplained steps on this series." %}</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

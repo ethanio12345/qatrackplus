@@ -98,6 +98,12 @@ require(['homepage']);
             {% trans "View trends &amp; control charts" %}
           </a>
         {% endif %}
+        {% if perms.qa.can_view_charts %}
+          <a class="list-group-item" title="{% trans "SPC review: control charts, signals and events" %}" href="{% url 'spc:overview' %}">
+            <i class="fa fa-area-chart fa-fw fa-lg"></i>
+            {% trans "SPC review" %}
+          </a>
+        {% endif %}
       </div>
     {% endif %}
 

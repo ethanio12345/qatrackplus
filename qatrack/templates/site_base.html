@@ -701,6 +701,12 @@
                             {% trans "Charts" %}
                           </a>
                         </li>
+                        <li>
+                          <a href="{% url "spc:overview" %}" title="{% trans "SPC review" %}">
+                            <i class="fa fa-area-chart fa-fw fa-lg"></i>
+                            {% trans "SPC" %}
+                          </a>
+                        </li>
                       {% endif %}
                       {% if perms.reports.can_run_reports or perms.reports.can_create_reports %}
                       <li>
