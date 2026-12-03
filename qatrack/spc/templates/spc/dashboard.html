@@ -62,6 +62,26 @@
                         {{ cell.status }}{% if cell.red_amber %} · red/amber{% endif %}
                       </span>
                     </a>
+                    {% if cell.energies %}
+                      <details style="margin-top: 2px;">
+                        <summary style="font-size: 10px; cursor: pointer; color: #999;">per energy</summary>
+                        <table class="table table-condensed" style="margin: 2px 0 0 0; font-size: 11px;">
+                          <tbody>
+                            {% for e in cell.energies %}
+                              <tr>
+                                <td style="border: none; padding: 0 6px 0 0;">{{ e.key }}</td>
+                                <td style="border: none; padding: 0;">
+                                  <span class="label {% if e.status == 'action' %}label-danger{% elif e.status == 'warn' %}label-warning{% elif e.status == 'ok' %}label-success{% else %}label-default{% endif %}"
+                                        title="{{ e.n }} series">
+                                    {{ e.status }}{% if e.red_amber %} · red/amber{% endif %}
+                                  </span>
+                                </td>
+                              </tr>
+                            {% endfor %}
+                          </tbody>
+                        </table>
+                      </details>
+                    {% endif %}
                   {% else %}
                     <span class="text-muted">—</span>
                   {% endif %}

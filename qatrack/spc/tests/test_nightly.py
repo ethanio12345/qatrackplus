@@ -156,6 +156,14 @@ class TestRunNightly(VerificationBase):
         with (
             mock.patch.object(
                 nightly,
+                "_newest_instance_by_series",
+                return_value={
+                    (self.series.unit_id, self.series.test_id): timezone.now(),
+                    (other.unit_id, other.test_id): timezone.now(),
+                },
+            ),
+            mock.patch.object(
+                nightly,
                 "ingest_series",
                 side_effect=lambda s: {
                     "series": s.slug,
@@ -176,6 +184,30 @@ class TestRunNightly(VerificationBase):
         self.series.refresh_from_db()
         assert self.series.last_full_check is not None
 
+    def test_watermark_prefilter_skips_quiet_series(self):
+        """The aggregate map drives visitation: a series whose watermark
+        already covers its newest instance is NOT ingested again."""
+        quiet = _make_series(name="nightlyquiet", seed=91)
+        quiet.last_watermark = _aware(2026, 12, 1)
+        quiet.save(update_fields=["last_watermark"])
+        fresh = _make_series(name="nightlyfresh", seed=92)
+        with (
+            mock.patch.object(
+                nightly,
+                "_newest_instance_by_series",
+                return_value={
+                    (quiet.unit_id, quiet.test_id): _aware(
+                        2026, 11, 1
+                    ),  # older than WM
+                    (fresh.unit_id, fresh.test_id): timezone.now(),
+                },
+            ),
+            mock.patch.object(nightly, "ingest_series") as ingest_mock,
+        ):
+            nightly.run_nightly(budget_minutes_value=5, verify_fraction_value=1.0)
+        called = [c.args[0].pk for c in ingest_mock.call_args_list]
+        assert called == [fresh.pk]
+
     def test_skip_flags(self):
         with mock.patch.object(nightly, "ingest_series") as ingest_mock:
             summary = nightly.run_nightly(skip_ingest=True, verify_fraction_value=1.0)
@@ -188,7 +220,16 @@ class TestRunNightly(VerificationBase):
             time.sleep(0.1)  # guarantees the budget expires mid-run
             return {"series": series.slug, "points": 0, "filtered": 0, "derived": 0}
 
-        with mock.patch.object(nightly, "ingest_series", side_effect=slow_ingest):
+        with (
+            mock.patch.object(
+                nightly,
+                "_newest_instance_by_series",
+                return_value={
+                    (self.series.unit_id, self.series.test_id): timezone.now()
+                },
+            ),
+            mock.patch.object(nightly, "ingest_series", side_effect=slow_ingest),
+        ):
             summary = nightly.run_nightly(
                 budget_minutes_value=0.001, verify_fraction_value=1.0
             )

@@ -31,7 +31,15 @@ def _typed_unit(name, type_name, active=True):
 
 
 def _series(
-    unit, name, family="", tier="daily", n=30, centre=1.0, signal=False, forecast=None
+    unit,
+    name,
+    family="",
+    tier="daily",
+    n=30,
+    centre=1.0,
+    signal=False,
+    forecast=None,
+    energy="",
 ):
     test = qa_utils.create_test(name=name)
     series = models.SpcSeries.objects.create(
@@ -42,6 +50,7 @@ def _series(
         name=name,
         tier=tier,
         metric_family=family,
+        energy=energy,
     )
     segment = models.SpcSegment.objects.create(
         series=series,
@@ -205,6 +214,35 @@ class TestLandingDashboard(TestCase):
         la317_row = machines["LA317: 2972"]
         cells317 = {c["label"]: c for c in la317_row["cells"]}
         assert cells317["Output"]["status"] == "ok"
+
+    def test_matrix_breaks_down_by_energy(self):
+        """Each sentinel cell expands to per-energy statuses: one energy at
+        warn must not mask a sibling at ok."""
+        unit = _typed_unit("LA524: H196713", "TrueBeam")
+        _series(unit, "out6", family="6mv_dose_output", forecast="ok")
+        _series(unit, "out10", family="10mv_dose_output", signal=True)
+        _series(unit, "flat6", family="6mv_flatness")
+        _series(unit, "fff10", family="10fff_dose_output")
+
+        response = self.client.get(reverse("spc:dashboard"))
+        machines = {m["name"]: m for m in response.context["matrix_machines"]}
+        row = machines["LA524: H196713"]
+        output = {c["label"]: c for c in row["cells"]}["Output"]
+        assert output["status"] == "warn"  # worst across energies
+        energies = {e["key"]: e for e in output["energies"]}
+        assert set(energies) == {"6MV", "10MV", "10FFF"}
+        assert energies["6MV"]["status"] == "ok"
+        assert energies["10MV"]["status"] == "warn"
+        assert energies["10FFF"]["status"] == "ok"
+        # energy field (MPC-style) also resolves: 6x -> '6X'
+        mpc = _series(unit, "mpcout", family="beamgroup_beamoutputchange", energy="6x")
+        _ = mpc
+        response = self.client.get(reverse("spc:dashboard"))
+        machines = {m["name"]: m for m in response.context["matrix_machines"]}
+        row = machines["LA524: H196713"]
+        output = {c["label"]: c for c in row["cells"]}["Output"]
+        keys = {e["key"] for e in output["energies"]}
+        assert "6X" in keys
 
     def test_unauthorised_denied(self):
         nobody = User.objects.create_user(username="dashno", password="pw")

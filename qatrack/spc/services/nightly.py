@@ -25,7 +25,7 @@ import math
 import time
 
 from django.conf import settings
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Max
 from django.utils import timezone
 
 from qatrack.qa import models as qa_models
@@ -178,33 +178,50 @@ def verify_slice(
     }
 
 
+def _newest_instance_by_series():
+    """{(unit_id, test_id): newest TestInstance work_completed} — one
+    aggregate over TestInstance (~1.5M rows, <1 s). The per-row correlated
+    EXISTS version of this filter took >30 min on production, which is why
+    this map exists.
+    """
+    rows = (
+        qa_models.TestInstance.objects.filter(
+            value__isnull=False,
+            skipped=False,
+            unit_test_info__isnull=False,
+        )
+        .values("unit_test_info__unit_id", "unit_test_info__test_id")
+        .annotate(latest=Max("work_completed"))
+    )
+    return {
+        (r["unit_test_info__unit_id"], r["unit_test_info__test_id"]): r["latest"]
+        for r in rows
+    }
+
+
 def incremental_pass(budget_until=None, stdout=None):
     """Watermark-polling ingest, newest-touched first.
 
-    SQL pre-selects only series with test instances newer than their
-    watermark (or never-ingested ones), so series without new data never
-    enter Python — a quiet tick sweeps the whole registry in seconds instead
-    of paying per-series tail-recompute costs. Each ``ingest_series`` appends
-    new points and evaluates via the append path.
+    One aggregate query finds the newest TestInstance per (unit, test); a
+    series is visited only when that is NEWER than its watermark (or the
+    series was never ingested), so quiet series never enter Python — a
+    quiet tick sweeps the whole registry in seconds. Each visited
+    ``ingest_series`` appends new points and evaluates via the append path.
     """
     started = time.monotonic()
     touched = points = filtered = 0
-    has_new = Q(last_watermark__isnull=True) | Exists(
-        qa_models.TestInstance.objects.filter(
-            unit_test_info__unit=OuterRef("unit"),
-            unit_test_info__test=OuterRef("test"),
-            work_completed__gt=OuterRef("last_watermark"),
-            value__isnull=False,
-            skipped=False,
-        )
+    latest_by_series = _newest_instance_by_series()
+    qs = models.SpcSeries.objects.filter(enabled=True, test__isnull=False).order_by(
+        "-last_watermark"
     )
-    qs = (
-        models.SpcSeries.objects.filter(enabled=True, test__isnull=False)
-        .filter(has_new)
-        .order_by("-last_watermark")
-        .iterator()
-    )
-    for series in qs:
+    due = [
+        series
+        for series in qs
+        if (latest := latest_by_series.get((series.unit_id, series.test_id)))
+        is not None
+        and (series.last_watermark is None or latest > series.last_watermark)
+    ]
+    for series in due:
         if budget_until is not None and time.monotonic() >= budget_until:
             break
         try:

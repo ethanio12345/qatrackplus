@@ -13,6 +13,7 @@ Homepage iframe tab stays possible without weakening the site-wide DENY.
 """
 
 import datetime
+import re
 import statistics
 
 import numpy as np
@@ -148,6 +149,32 @@ CLASS_ORDER = ("treatment", "simulation", "dosimetry", "other")
 #: worst-first ranking of display_status for matrix cells
 _STATUS_RANK = {"insufficient": 0, "no_signal": 1, "ok": 2, "warn": 3, "action": 4}
 
+#: leading energy token in metric families: 6mv_…, 10fff_…, 9mev_…,
+#: filter_9_300kv_… (DXR kV filters)
+_ENERGY_PREFIX_RE = re.compile(
+    r"^(filter_\d+_\d+kv|\d+mviec|\d+mv|\d+mev|\d+fff)(?=_|$)"
+)
+
+
+def _energy_key(series):
+    """Energy bucket for a series ('6MV', '10FFF', '300 kV f9', …).
+
+    MPC series carry ``series.energy`` (e.g. '6x'); daily-constancy and
+    monthly families encode the energy as the metric_family prefix.
+    Unparseable -> 'other'.
+    """
+    if series.energy:
+        key = series.energy.lower()
+    else:
+        match = _ENERGY_PREFIX_RE.match((series.metric_family or "").lower())
+        if match is None:
+            return "other"
+        key = match.group(1)
+    filter_match = re.match(r"filter_(\d+)_(\d+)kv$", key)
+    if filter_match:
+        return f"{filter_match.group(2)} kV f{filter_match.group(1)}"
+    return key.upper().replace("MVIEC", "MV").replace("MEV", "MeV")
+
 
 def _series_class(series):
     return scope.dashboard_class_for(series.unit.type.name) or "other"
@@ -167,13 +194,16 @@ def _group_rows_by_class(rows):
 
 
 def _matrix_data(class_slug="treatment"):
-    """Machine × sentinel matrix for the landing page.
+    """Machine × sentinel matrix for the landing page, with per-energy
+    breakdowns inside every cell.
 
     Returns (columns, machines): columns = [{label, patterns}]; machines =
     [{pk, name, cells}] with ``cells`` a LIST aligned to the columns order —
-    each cell {label, status, red_amber, n} carries the worst current
-    display_status across the machine's series matching that sentinel.
-    Only machines with at least one sentinel-matching series appear.
+    each cell {label, status, red_amber, n, energies} carries the worst
+    current display_status across the machine's series matching that
+    sentinel, plus the per-energy statuses so each beam's first alert is
+    visible (6X vs 10X vs 10FFF…). Only machines with at least one
+    sentinel-matching series appear.
     """
     cols = scope.matrix_columns(class_slug)
     if not cols:
@@ -205,6 +235,7 @@ def _matrix_data(class_slug="treatment"):
                         "status": "insufficient",
                         "red_amber": False,
                         "n": 0,
+                        "energies": {},
                     }
                     for col in cols
                 ],
@@ -213,13 +244,26 @@ def _matrix_data(class_slug="treatment"):
         for cell, col in zip(machine["cells"], cols):
             if not scope.series_matches(row, col["patterns"]):
                 continue
-            cell["n"] += 1
-            # "no signal yet" is healthy on the sentinel board
+            energy = _energy_key(row)
+            bucket = cell["energies"].setdefault(
+                energy,
+                {"key": energy, "status": "insufficient", "red_amber": False, "n": 0},
+            )
+            bucket["n"] += 1
             status = "ok" if row.display_status == "no_signal" else row.display_status
-            if _STATUS_RANK.get(status, 0) > _STATUS_RANK.get(cell["status"], 0):
-                cell["status"] = status
+            if _STATUS_RANK.get(status, 0) > _STATUS_RANK.get(bucket["status"], 0):
+                bucket["status"] = status
             if row.forecast_state in ("red", "amber"):
-                cell["red_amber"] = True
+                bucket["red_amber"] = True
+    for machine in machines.values():
+        for cell in machine["cells"]:
+            buckets = list(cell["energies"].values())
+            cell["n"] = sum(b["n"] for b in buckets)
+            if buckets:
+                worst = max(buckets, key=lambda b: _STATUS_RANK.get(b["status"], 0))
+                cell["status"] = worst["status"]
+                cell["red_amber"] = any(b["red_amber"] for b in buckets)
+            cell["energies"] = sorted(buckets, key=lambda b: b["key"])
     ordered = sorted(machines.values(), key=lambda m: m["name"].lower())
     return cols, ordered
 
