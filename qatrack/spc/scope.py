@@ -81,7 +81,7 @@ class SeriesSpec:
 @functools.lru_cache(maxsize=1)
 def load_scope(path=None):
     """Parse ``scope.yaml`` into Area objects (cached per process)."""
-    raw = yaml.safe_load((path or SCOPE_YAML).read_text())
+    raw = yaml.safe_load((path or SCOPE_YAML).read_text(encoding="utf-8"))
     areas = []
     for a in raw.get("areas", []):
         matchers = [
@@ -152,7 +152,7 @@ def load_dashboard_config(path=None):
     (anything unmatched is "secondary"); ``matrix`` maps class slug → the
     sentinel columns shown on the landing page's machine × metric matrix.
     """
-    raw = yaml.safe_load((path or SCOPE_YAML).read_text())
+    raw = yaml.safe_load((path or SCOPE_YAML).read_text(encoding="utf-8"))
     dash = raw.get("dashboard", {}) or {}
     classes = []
     for slug, cfg in (dash.get("classes") or {}).items():
