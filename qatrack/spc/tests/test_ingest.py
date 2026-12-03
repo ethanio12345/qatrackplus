@@ -136,6 +136,66 @@ def test_ingest_plausibility_and_watermark():
     assert stats2["points"] == 0
 
 
+def test_quiet_ingest_skips_tail_recompute():
+    """A no-op poll must NOT re-run the tail recompute (it reloads the whole
+    open slice and re-runs PELT — the cost that made 15-min ticks take
+    ~50 min across the registry)."""
+    from unittest import mock
+
+    from qatrack.spc.services import recompute as recompute_mod
+
+    unit, test, _, utc = make_area_fixture()
+    series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))
+    _add_instance(utc, test, 0.5, timezone.now() - datetime.timedelta(days=1))
+
+    with mock.patch.object(
+        recompute_mod,
+        "recompute_series_tail",
+        wraps=recompute_mod.recompute_series_tail,
+    ) as spy:
+        ingest_series(series)  # new points -> tail recompute runs
+        assert spy.called
+        spy.reset_mock()
+        ingest_series(series)  # quiet poll -> skipped
+        assert not spy.called
+
+    stats = ingest_series(series)
+    assert stats["points"] == 0
+
+
+def test_incremental_pass_prefilters_untouched_series():
+    """The tick's SQL pre-select must skip series whose watermark already
+    covers their data, so a quiet registry sweeps in seconds."""
+    from qatrack.spc.services.nightly import incremental_pass
+
+    unit_a, test_a, _, utc_a = make_area_fixture(
+        list_name="MPC: Beam Checks A",
+        slug="beamgroup_beamoutputchange_per_6a",
+        test_name="6A Beam Output Change",
+    )
+    unit_b, test_b, _, utc_b = make_area_fixture(
+        list_name="MPC: Beam Checks B",
+        slug="beamgroup_beamoutputchange_per_6b",
+        test_name="6B Beam Output Change",
+    )
+    series_a, _ = ensure_series(
+        unit_a, test_a, resolve_series_spec(unit_a, utc_a, test_a)
+    )
+    series_b, _ = ensure_series(
+        unit_b, test_b, resolve_series_spec(unit_b, utc_b, test_b)
+    )
+    _add_instance(utc_a, test_a, 0.5, timezone.now() - datetime.timedelta(hours=2))
+    _add_instance(utc_b, test_b, 0.5, timezone.now() - datetime.timedelta(days=5))
+    ingest_series(series_b)  # watermark covers b's data; a stays fresh
+
+    out = incremental_pass()
+    assert out["series"] == 1  # only series_a iterated
+    assert out["points"] == 1
+    series_a.refresh_from_db()
+    series_b.refresh_from_db()
+    assert series_b.last_watermark is not None
+
+
 def test_list_migration_keeps_series():
     unit, test, _, utc = make_area_fixture()
     series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))

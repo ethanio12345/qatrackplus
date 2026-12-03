@@ -172,11 +172,15 @@ def ingest_series(series, limit=None):
     # (tail recompute); the full path runs when an event changed the series'
     # segmentation (events.py calls it explicitly). Derived series (leaf bank
     # residuals) touched by this ingest are recomputed too.
-    from qatrack.spc.services.recompute import recompute_series_tail
+    # NOTHING CHANGED -> nothing to evaluate: the tail recompute reloads the
+    # whole open slice and re-runs PELT, so calling it on a no-op ingest made
+    # every 15-min tick cost ~1.7 s/series across the whole registry.
+    if new_points or stats["derived"]:
+        from qatrack.spc.services.recompute import recompute_series_tail
 
-    recompute_series_tail(series)
-    for derived in series.derived_series.all():
-        recompute_series_tail(derived)
+        recompute_series_tail(series)
+        for derived in series.derived_series.all():
+            recompute_series_tail(derived)
     return stats
 
 

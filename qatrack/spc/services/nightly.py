@@ -25,8 +25,10 @@ import math
 import time
 
 from django.conf import settings
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
+from qatrack.qa import models as qa_models
 from qatrack.spc import models
 from qatrack.spc.engine.segments import jump_for_length
 from qatrack.spc.services.inference import local_date
@@ -177,15 +179,28 @@ def verify_slice(
 
 
 def incremental_pass(budget_until=None, stdout=None):
-    """Watermark-polling ingest over all enabled series, newest-touched first.
+    """Watermark-polling ingest, newest-touched first.
 
-    Each ``ingest_series`` appends new points and evaluates via the append
-    path; series without new points cost one cheap query.
+    SQL pre-selects only series with test instances newer than their
+    watermark (or never-ingested ones), so series without new data never
+    enter Python — a quiet tick sweeps the whole registry in seconds instead
+    of paying per-series tail-recompute costs. Each ``ingest_series`` appends
+    new points and evaluates via the append path.
     """
     started = time.monotonic()
     touched = points = filtered = 0
+    has_new = Q(last_watermark__isnull=True) | Exists(
+        qa_models.TestInstance.objects.filter(
+            unit_test_info__unit=OuterRef("unit"),
+            unit_test_info__test=OuterRef("test"),
+            work_completed__gt=OuterRef("last_watermark"),
+            value__isnull=False,
+            skipped=False,
+        )
+    )
     qs = (
         models.SpcSeries.objects.filter(enabled=True, test__isnull=False)
+        .filter(has_new)
         .order_by("-last_watermark")
         .iterator()
     )
