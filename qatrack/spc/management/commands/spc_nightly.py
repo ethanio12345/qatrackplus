@@ -77,7 +77,8 @@ class Command(BaseCommand):
                 summary["scan"] = {"error": str(exc)}
                 self.stderr.write(f"share scan failed: {exc}")
 
-        # 6: weekly review snapshot — lands with the reporting surface (6.2)
-        summary["snapshot"] = {"deferred": "6.2 weekly review"}
+        # 6: weekly review snapshot has its own Mon 06:30 schedule (7.4),
+        # writing pdf/spc_review_snapshot.html for the 04:00 drive mirror
+        summary["snapshot"] = {"scheduled": "spc_review_snapshot Mon 06:30"}
 
         self.stdout.write(f"spc_nightly complete: {summary}")

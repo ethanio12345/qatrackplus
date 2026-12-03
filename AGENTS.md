@@ -338,6 +338,82 @@ needed for code changes (workers import the entry point fresh per task).
 Requires the `croniter` dependency for cron schedules.
 
 
+## SPC engine operations
+
+The SPC engine (change `spc-engine`) tracks mean-shifts in QA series:
+ingestion → segmentation (PELT, settle-then-freeze baselines) → signals →
+events → forecasting (red/amber) → review surfaces (overview `/spc/`,
+weekly review `/spc/review/`) → notifications. Design/artifacts in
+`openspec/changes/spc-engine/`.
+
+### Commands
+
+| Command | Purpose |
+|---|---|
+| `spc_sync_series` | registry sync from scope config (idempotent) |
+| `spc_backfill --apply --no-recompute` | point ingestion (fast, idempotent) |
+| `spc_ingest` | 15-min watermark-polling tick (the scheduled path) |
+| `spc_run_nightly` | 3.16 pass: incremental ingest + verification slice |
+| `spc_nightly` | the orchestrator: wraps `spc_run_nightly` + forecast refresh + red/amber digest + fleet stats + Check.xml share scan |
+| `spc_recompute_all` (`--limit`, `--budget-min`) | MANUAL full alignment tool — **never scheduled** |
+| `spc_scan_mpc_checkxml` | Check.xml re-baseline import → confirmed events |
+| `spc_infer_candidates` | boundary-coincidence inference → candidate events |
+| `spc_validate` | retrospective validation report → `pdf/spc_validate_report.md` (read-only) |
+| `spc_review_snapshot` | review page → `pdf/spc_review_snapshot.html` (drive mirror) |
+| `spc_backtest_select` | weekly FULL backtest + model re-selection |
+| `setup_spc_schedules` | register ALL schedules idempotently (see below) |
+| `spc_align_state.sh` / `spc_realign_state.sh` | one-off full alignment scripts (fix rounds) — not part of operations |
+
+### Schedules (`setup_spc_schedules`, idempotent)
+
+`spc_ingest` every 15 min; `spc_nightly` 01:00 daily; `spc_backtest_select`
+Mon 02:00; `spc_review_snapshot` Mon 06:30. The monthly SPC trend-pack
+section needs NO schedule of its own: it rides the existing **Periodic
+Trends Monthly** pack (1st of month 08:00, `setup_qa_report_schedules`)
+because `generate_trend_reports` defaults `include_spc` on for the periodic
+tier. Register only AFTER the code deploy — prod's qcluster runs the old
+checkout and would ImportError on the new task paths.
+
+### Shadow mode / alerts
+
+Alerts are OFF by default (`SPC_ALERTS_ENABLED` False): red/amber states are
+computed nightly and visible in the weekly review, but nothing is emailed.
+To enable after shadow sign-off: set `SPC_ALERTS_ENABLED=True` in prod
+`local_settings.py`; recipients are `SPC_ALERT_EMAILS`, falling back to the
+email addresses of active members of `SPC_REVIEW_GROUPS`. Record the shadow
+start date at deploy (AGENTS note + `pdf/spc_shadow_start.md`); sign-off
+(7.3) records the final tuned PELT/threshold values after 4–6 weeks.
+
+### Invariants & gotchas
+
+- **Migrate before nightly**: migrations MUST land before any nightly run
+  loads new model columns (a deploy that adds a column and restarts qcluster
+  before `migrate` makes the next tick crash-loop until migrated).
+- **Settle counts**: σ comes from the segment's first `settle` clean points
+  (`TIER_SETTLE` in `engine/baselines.py`, default 60; scope-config override
+  `defaults.settle_points`); limits are centre ± 3σ (3.17 basis — MPC daily
+  data is autocorrelated, so the published I-MR 2.66σ basis was superseded).
+- **Verification slice**: the nightly fully re-segments `SPC_VERIFY_FRACTION`
+  (default 1/14 → ≈5 min/night) of the registry, never-verified first, inside
+  `SPC_NIGHTLY_BUDGET_MINUTES` (default 45). Frozen baselines +
+  diff-limited writes make a stable series a zero-write no-op.
+- **~3,000 enabled series have no segments** (no data or all-filtered) —
+  expected, not a fault; they render "insufficient"/"not forecast".
+- **QCPump cycles take ~25 min** vs the 15-min tick: a tick that exits
+  after finding nothing (or partway, on the file lock) is normal; the next
+  tick catches up via watermarks.
+- **Review snapshots** (`spc_review_snapshot`, Mon 06:30) land in `pdf/`
+  and reach the physics drive via the 04:00 `mirror_artifacts.sh` cron.
+- **QCPump upgrade note**: the leaf-only runner override
+  (`~/qcpump-runner/leaf_pump.py` + the `PUMP_CLASSES` mapping in
+  `run_mpc_pump.py`) is NOT in git — after any QCPump package upgrade,
+  re-check the subclass against upstream signature changes and re-apply
+  from the runbook's "Leaf-only pump" section if the runner is overwritten.
+- **Chart rendering isolation**: the SPC renderer uses
+  `matplotlib.figure.Figure` + Agg directly (never pyplot) so the legacy
+  `trend_engine` output stays byte-identical; a regression test guards this.
+
+
 ## Ruff config
 
 - Selects: `E, F, I, UP, DJ`.

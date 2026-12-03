@@ -27,7 +27,6 @@ from django.db.models import (
     Exists,
     F,
     IntegerField,
-    Max,
     OuterRef,
     Q,
     Subquery,
@@ -42,7 +41,7 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from qatrack.spc import charting, models
 from qatrack.spc.engine import forecast as fc_engine
 from qatrack.spc.services import events as events_service
-from qatrack.spc.services import inference as inference_service
+from qatrack.spc.services import review_snapshot as review_snapshot_service
 from qatrack.spc.services.inference import coincidence_scan, local_date
 
 #: groups allowed to confirm/reject events when SPC_REVIEW_GROUPS is unset
@@ -339,84 +338,8 @@ def weekly_review(request):
         messages.success(request, "Dismissed %d candidate(s)." % dismissed)
         return redirect("spc:review")
 
-    # red/amber: latest forecast row per series (others are history)
-    red_amber, seen = [], set()
-    for row in (
-        models.SpcForecast.objects.filter(
-            state__in=(
-                models.SpcForecast.STATE_RED,
-                models.SpcForecast.STATE_AMBER,
-            )
-        )
-        .select_related("series", "series__unit")
-        .order_by("series_id", "-as_of")
-    ):
-        if row.series_id not in seen:
-            seen.add(row.series_id)
-            red_amber.append(row)
-
-    # ranked candidates in age buckets (this week / this month / older)
-    candidates = list(
-        models.SpcEvent.objects.filter(
-            status=models.SpcEvent.STATUS_CANDIDATE,
-            source=models.SpcEvent.SOURCE_INFERRED,
-        )
-        .select_related("unit")
-        .order_by("-date")[:50]
-    )
-    ranked = inference_service.rank_candidates(candidates)
-    today = timezone.localdate()
-    buckets = [
-        ("this week", [], today - datetime.timedelta(days=7)),
-        ("this month", [], today - datetime.timedelta(days=30)),
-        ("older", [], None),
-    ]
-    for ctx in ranked:
-        if ctx["event"].date >= buckets[0][2]:
-            buckets[0][1].append(ctx)
-        elif ctx["event"].date >= buckets[1][2]:
-            buckets[1][1].append(ctx)
-        else:
-            buckets[2][1].append(ctx)
-
-    # noise-changed series (current flag on any stored signal)
-    noise_changed = list(
-        models.SpcSeries.objects.filter(
-            enabled=True,
-            signals__noise_changed=True,
-        )
-        .distinct()
-        .select_related("unit")[:40]
-    )
-
-    # filtered-value summary per unit
-    filtered_summary = list(
-        models.SpcPoint.objects.filter(filtered=True)
-        .values("series__unit__name", "series__unit__pk")
-        .annotate(n=Count("id"))
-        .order_by("-n")[:20]
-    )
-
-    # fleet heatmap: latest FleetStat row per metric family
-    heatmap = []
-    latest = models.FleetStat.objects.values("metric_family").annotate(
-        latest=Max("date")
-    )
-    for entry in latest:
-        stat = models.FleetStat.objects.filter(
-            metric_family=entry["metric_family"], date=entry["latest"]
-        ).first()
-        if stat is not None:
-            heatmap.append(stat)
-    heatmap.sort(key=lambda s: -max((abs(z) for z in s.deviations.values()), default=0))
-
-    context = {
-        "red_amber": red_amber,
-        "buckets": buckets,
-        "noise_changed": noise_changed,
-        "filtered_summary": filtered_summary,
-        "heatmap": heatmap,
-    }
+    # same context the Mon 06:30 snapshot renders (services/review_snapshot)
+    context = review_snapshot_service.review_context()
     return render(request, "spc/review.html", context)
 
 

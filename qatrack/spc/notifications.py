@@ -27,9 +27,29 @@ def alerts_enabled():
 
 
 def recipients():
-    return [
+    """Alert recipients: SPC_ALERT_EMAILS when set, else the members of the
+    reviewer groups (task 7.4: 'enable alerts for the reviewer groups')."""
+    addrs = [
         addr for addr in (getattr(settings, "SPC_ALERT_EMAILS", None) or []) if addr
     ]
+    if addrs:
+        return addrs
+    emails = []
+    for user in _reviewer_group_users():
+        email = (user.email or "").strip()
+        if email:
+            emails.append(email)
+    return emails
+
+
+def _reviewer_group_users():
+    """Active users in any SPC_REVIEW_GROUPS group (unset -> nobody)."""
+    from django.contrib.auth.models import User
+
+    group_names = getattr(settings, "SPC_REVIEW_GROUPS", None) or []
+    if not group_names:
+        return User.objects.none()
+    return User.objects.filter(groups__name__in=group_names, is_active=True).distinct()
 
 
 def base_url():

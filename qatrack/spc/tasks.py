@@ -49,3 +49,16 @@ def run_spc_nightly(META=None):
     """Nightly SPC engine pass (task 5.5): ingest + verification slice +
     forecast refresh + fleet stats + share scan, detached."""
     return _spawn_detached("spc_nightly", "spc_nightly.log")
+
+
+def run_spc_backtest_select(META=None):
+    """Weekly FULL backtest + model re-selection (task 7.4): the nightly
+    refresh is a cheap no-op while a selection stays valid for its segment;
+    this forced pass re-runs the backtest table for every eligible series."""
+    return _spawn_detached("spc_backtest_select", "spc_backtest_select.log")
+
+
+def run_spc_review_snapshot(META=None):
+    """Weekly review snapshot (task 7.4, Mon 06:30): renders the review page
+    to pdf/ where the 04:00 mirror_artifacts.sh cron carries it to the drive."""
+    return _spawn_detached("spc_review_snapshot", "spc_review_snapshot.log")
