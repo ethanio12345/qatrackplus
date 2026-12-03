@@ -1,0 +1,99 @@
+"""SPC red/amber notifications (change spc-engine, D7 / task 6.4).
+
+A small daily digest: every series currently in red or amber, with deep
+links to its chart (which itself deep-links into the confirm dialog).
+Emails go to ``SPC_ALERT_EMAILS`` ONLY when ``SPC_ALERTS_ENABLED`` is true —
+the default is shadow mode (states visible in the review, never emailed).
+The digest is deliberately per-pass rather than per-transition: a series
+wobbling across the amber threshold generates one row in tonight's email,
+not a stream.
+"""
+
+import logging
+
+from django.conf import settings
+from django.core.mail import send_mail
+from django.urls import reverse
+
+from qatrack.spc import models
+
+logger = logging.getLogger("qatrack")
+
+FROM_EMAIL_FALLBACK = "root@localhost"
+
+
+def alerts_enabled():
+    return bool(getattr(settings, "SPC_ALERTS_ENABLED", False))
+
+
+def recipients():
+    return [
+        addr for addr in (getattr(settings, "SPC_ALERT_EMAILS", None) or []) if addr
+    ]
+
+
+def base_url():
+    return (getattr(settings, "SPC_BASE_URL", "") or "http://localhost").rstrip("/")
+
+
+def current_red_amber():
+    """Latest forecast row per series whose state is red or amber."""
+    rows, seen = [], set()
+    qs = (
+        models.SpcForecast.objects.filter(
+            state__in=(
+                models.SpcForecast.STATE_RED,
+                models.SpcForecast.STATE_AMBER,
+            )
+        )
+        .select_related("series", "series__unit")
+        .order_by("series_id", "-as_of")
+    )
+    for row in qs:
+        if row.series_id not in seen:
+            seen.add(row.series_id)
+            rows.append(row)
+    return rows
+
+
+def deep_link(series):
+    """Absolute chart URL honouring the deployment prefix."""
+    prefix = getattr(settings, "FORCE_SCRIPT_NAME", "") or ""
+    path = reverse("spc:series-chart", args=[series.pk])
+    return f"{base_url()}{prefix}{path}"
+
+
+def send_red_amber_digest():
+    """Email the red/amber digest when enabled; never send in shadow mode.
+
+    Returns a summary dict ({"sent": bool, ...}) — safe to call from the
+    nightly pass unconditionally.
+    """
+    rows = current_red_amber()
+    if not alerts_enabled():
+        logger.info(
+            "SPC alerts disabled (shadow mode): %d red/amber series suppressed",
+            len(rows),
+        )
+        return {"enabled": False, "sent": False, "suppressed": len(rows)}
+    addrs = recipients()
+    if not rows or not addrs:
+        return {"enabled": True, "sent": False, "reason": "nothing to send"}
+
+    lines = []
+    for row in rows:
+        series = row.series
+        lines.append(
+            f"[{row.state.upper():5s}] {series.unit.name} — {series.name}\n"
+            f"         {deep_link(series)}"
+        )
+    subject = f"SPC red/amber digest: {len(rows)} series"
+    send_mail(
+        subject,
+        "\n".join(lines) + "\n",
+        getattr(settings, "DEFAULT_FROM_EMAIL", FROM_EMAIL_FALLBACK),
+        addrs,
+        fail_silently=False,
+    )
+    logger.info("SPC red/amber digest sent to %s (%d series)", addrs, len(rows))
+    return {"enabled": True, "sent": True, "count": len(rows), "to": addrs}

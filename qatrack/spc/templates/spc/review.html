@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block head_title %}{% trans "SPC — weekly review" %}{% endblock %}
+
+{% block body %}
+<div class="row">
+  <div class="col-md-12">
+    <div class="page-header">
+      <h1>{% trans "SPC — weekly physics review" %} <small><a href="{% url 'spc:overview' %}">{% trans "overview" %}</a></small></h1>
+    </div>
+
+    <h2>{% trans "Red / amber series" %}</h2>
+    {% if red_amber %}
+      <table class="table table-condensed table-hover">
+        <thead><tr><th>{% trans "Unit" %}</th><th>{% trans "Series" %}</th><th>{% trans "State" %}</th><th>{% trans "As of" %}</th><th></th></tr></thead>
+        <tbody>
+          {% for row in red_amber %}
+            <tr>
+              <td>{{ row.series.unit.name }}</td>
+              <td><a href="{% url 'spc:series-chart' row.series.pk %}">{{ row.series.name }}</a></td>
+              <td><span class="label {% if row.state == 'red' %}label-danger{% else %}label-warning{% endif %}">{{ row.state }}</span></td>
+              <td>{{ row.as_of|date:"Y-m-d H:i" }}</td>
+              <td><a class="btn btn-xs btn-default" href="{% url 'spc:series-chart' row.series.pk %}">{% trans "chart" %}</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="text-muted">{% trans "No red or amber series." %}</p>
+    {% endif %}
+
+    <h2>{% trans "Unexplained steps" %}</h2>
+    {% for label, ctxs, cutoff in buckets %}
+      <h3>{% trans label %} <small class="text-muted">{{ ctxs|length }}</small></h3>
+      {% if ctxs %}
+        <form method="post">
+          {% csrf_token %}
+          <table class="table table-condensed table-hover">
+            <thead><tr><th></th><th>{% trans "Date" %}</th><th>{% trans "Machine" %}</th><th>{% trans "Series" %}</th><th>{% trans "Suggested" %}</th><th>{% trans "Coincidences" %}</th><th>{% trans "Magnitude" %}</th><th></th></tr></thead>
+            <tbody>
+              {% for ctx in ctxs %}
+                <tr>
+                  <td><input type="checkbox" name="pks" value="{{ ctx.event.pk }}"></td>
+                  <td>{{ ctx.event.date }}</td>
+                  <td>{{ ctx.event.unit.name }}</td>
+                  <td>{{ ctx.n_series }} series</td>
+                  <td>{{ ctx.event.note|truncatewords:6 }}</td>
+                  <td>{{ ctx.coincidences|length }}</td>
+                  <td>{{ ctx.magnitude|floatformat:4 }}</td>
+                  <td><a class="btn btn-xs btn-primary" href="{% url 'spc:event-confirm' ctx.event.pk %}">{% trans "confirm" %}</a></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          <button type="submit" name="action" value="dismiss" class="btn btn-default btn-sm">{% trans "Dismiss selected" %}</button>
+        </form>
+      {% else %}
+        <p class="text-muted">{% trans "None." %}</p>
+      {% endif %}
+    {% endfor %}
+
+    <h2>{% trans "Noise changed" %}</h2>
+    {% if noise_changed %}
+      <ul class="list-group" style="max-width: 720px;">
+        {% for s in noise_changed %}
+          <li class="list-group-item">
+            {{ s.unit.name }} — <a href="{% url 'spc:series-chart' s.pk %}">{{ s.name }}</a>
+            <span class="label label-warning">{% trans "noise changed" %}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="text-muted">{% trans "No noise-changed series." %}</p>
+    {% endif %}
+
+    <h2>{% trans "Filtered values" %}</h2>
+    {% if filtered_summary %}
+      <table class="table table-condensed" style="max-width: 480px;">
+        <thead><tr><th>{% trans "Unit" %}</th><th>{% trans "Filtered values" %}</th></tr></thead>
+        <tbody>
+          {% for row in filtered_summary %}
+            <tr><td>{{ row.series__unit__name }}</td><td>{{ row.n }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="text-muted">{% trans "No filtered values." %}</p>
+    {% endif %}
+
+    <h2>{% trans "Fleet deviation (geometry)" %}</h2>
+    {% if heatmap %}
+      <table class="table table-condensed">
+        <thead><tr><th>{% trans "Metric family" %}</th><th>{% trans "Date" %}</th><th>{% trans "Per-machine deviation (MAD units)" %}</th></tr></thead>
+        <tbody>
+          {% for stat in heatmap %}
+            <tr>
+              <td>{{ stat.metric_family }}</td>
+              <td>{{ stat.date }}</td>
+              <td>
+                {% for unit, z in stat.deviations.items %}
+                  <span class="label {% if z >= 3.0 or z <= -3.0 %}label-danger{% elif z >= 1.5 or z <= -1.5 %}label-warning{% else %}label-default{% endif %}">{{ unit }}: {{ z }}</span>
+                {% endfor %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="text-muted">{% trans "No fleet statistics yet." %}</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

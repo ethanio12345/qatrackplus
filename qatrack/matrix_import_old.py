@@ -35,13 +35,15 @@ Written:
     7/3/2023 by G.Goozee 
 """
 import django
+
 django.setup()
 
-from django.conf import settings
-from datetime import datetime, timezone, date, time
-from qatrack.qa.models import UnitTestInfo
-import pymssql
 import json
+
+import pymssql
+from django.conf import settings
+
+from qatrack.qa.models import UnitTestInfo
 
 # Get DB connection information
 SERVER = settings.MYQA_DB_SERVER
@@ -66,7 +68,7 @@ def duplicate_entry(taskid, unit):
             testinstance__string_value=taskid,
         )
         return True
-    except Exception as exception:
+    except Exception:
         return False
 
 
@@ -140,7 +142,7 @@ def import_matrix_results(META):
     try:
         taskid = rows[0]["taskid"]
         readings["mtx_taskid"] = str(taskid)
-    except Exception as exception:
+    except Exception:
         msg["error"] = (
             "No measurements matching the 'Work started' date/time. \n"
             "Change to correct date or set time later for historical lookups. \n"
@@ -312,7 +314,7 @@ def import_matrix_results(META):
         try:
             value = round(row["Actual"], 2)
             readings[testname] = value
-        except Exception as exception:
+        except Exception:
             data_error = f"{data_error} \nActual energy value error in profile. Test may have been skipped. Row is {row}"
             readings[testname] = None
 
@@ -387,13 +389,13 @@ def import_matrix_results(META):
         if int(row["Energy"]) == 18:
             try:
                 readings["mtx_wedge_cont_18x"] = round(row["Actual"], 4)
-            except Exception as exception:
+            except Exception:
                 data_error = f"{data_error} \nActual wedge value error in profile. Test may have been skipped. Row is {row}"
                 readings["mtx_wedge_cont_18x"] = None
         elif int(row["Energy"]) == 6:
             try:
                 readings["mtx_wedge_cont_6x"] = round(row["Actual"], 4)
-            except Exception as exception:
+            except Exception:
                 data_error = f"{data_error} \nActual wedge value error in profile. Test may have been skipped. Row is {row}"
                 readings["mtx_wedge_cont_6x"] = None
         else:

@@ -11,11 +11,12 @@ Dependencies:
 """
 
 import json
-from typing import Dict, Any, List, Optional
-from django.conf import settings
+from typing import Any
+
 import pymssql
+from django.conf import settings
+
 from qatrack.qa.models import UnitTestInfo
-from datetime import datetime, timedelta
 
 # Constants
 MYQA_DB_SETTINGS = {
@@ -68,7 +69,7 @@ class MatrixResultImporter:
 		return linac_map.get(unit_number, "none")
 
 	@staticmethod
-	def _initialize_readings() -> Dict[str, Optional[Any]]:
+	def _initialize_readings() -> dict[str, Any | None]:
 		"""
 		Initialize a dictionary with default readings for various test configurations
 		
@@ -138,7 +139,7 @@ class MatrixResultImporter:
 			print(e)
 			raise
 
-	def _execute_query(self, connection, query: str, params: tuple = ()) -> List[Dict]:
+	def _execute_query(self, connection, query: str, params: tuple = ()) -> list[dict]:
 		"""
 		Execute a SQL query and return results
 		
@@ -156,7 +157,7 @@ class MatrixResultImporter:
 			self.readings['error'].append(error_msg)
 			raise RuntimeError(error_msg)
 
-	def _process_profile_results(self, rows: List[Dict]) -> None:
+	def _process_profile_results(self, rows: list[dict]) -> None:
 		"""
 		Process profile measurement results
 		
@@ -178,7 +179,7 @@ class MatrixResultImporter:
 			except Exception as e:
 				self.readings['error'].append(f"Profile result processing error: {e}")
 
-	def _process_energy_results(self, rows: List[Dict]) -> None:
+	def _process_energy_results(self, rows: list[dict]) -> None:
 		"""
 		Process energy verification results
 		
@@ -201,7 +202,7 @@ class MatrixResultImporter:
 				  self.readings[test_name] not in [TestStatus.FAILED, TestStatus.WARNING]):
 				self.readings[test_name] = TestStatus.PASSED
 
-	def _process_wedge_results(self, rows: List[Dict]) -> None:
+	def _process_wedge_results(self, rows: list[dict]) -> None:
 		"""
 		Process wedge constancy results
 		
@@ -217,7 +218,7 @@ class MatrixResultImporter:
 				self.readings['error'].append(f"Wedge result processing error: {e}")
 
 	@staticmethod
-	def _get_energy_type(row: Dict) -> str:
+	def _get_energy_type(row: dict) -> str:
 		"""
 		Determine energy type based on database row
 		
@@ -237,7 +238,7 @@ class MatrixResultImporter:
 		return f"{energy_value}^^^unknown^^^"
 
 	@staticmethod
-	def _get_profile_direction(row: Dict) -> str:
+	def _get_profile_direction(row: dict) -> str:
 		"""
 		Determine profile direction
 		
@@ -247,7 +248,7 @@ class MatrixResultImporter:
 		return "il" if row.get("ProfileDirection", 0) == 1 else "cl"
 
 	@staticmethod
-	def _get_measurement_type(row: Dict) -> str:
+	def _get_measurement_type(row: dict) -> str:
 		"""
 		Map database display name to measurement type
 		
@@ -270,7 +271,7 @@ class MatrixResultImporter:
 		return display_name_map.get(row.get("DisplayName", ""), row.get("DisplayName", "unknown"))
 
 	@staticmethod
-	def _determine_energy_test_status(row: Dict) -> Optional[str]:
+	def _determine_energy_test_status(row: dict) -> str | None:
 		"""
 		Determine test status based on actual and tolerance values
 		
@@ -369,7 +370,7 @@ class MatrixResultImporter:
 				testinstance__string_value=taskid,
 			)
 			return True
-		except Exception as exception:
+		except Exception:
 			return False
 		
 	def _build_taskid_query(self) -> str:

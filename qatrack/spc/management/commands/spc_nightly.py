@@ -48,6 +48,11 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"forecast refresh: {summary['forecasts']['refreshed']} series"
             )
+            # red/amber digest — no-op unless SPC_ALERTS_ENABLED (6.4)
+            from qatrack.spc import notifications
+
+            summary["alerts"] = notifications.send_red_amber_digest()
+            self.stdout.write(f"alerts: {summary['alerts']}")
 
         # 4: fleet deviation stats (geometry median/MAD, task 5.5/6.3)
         if not options["skip_fleet"]:

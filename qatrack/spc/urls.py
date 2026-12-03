@@ -13,6 +13,7 @@ app_name = "spc"
 
 urlpatterns = [
     path("", views.overview, name="overview"),
+    path("review/", views.weekly_review, name="review"),
     path("series/<int:pk>/", views.series_chart, name="series-chart"),
     path(
         "events/<int:pk>/confirm/",

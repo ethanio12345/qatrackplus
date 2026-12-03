@@ -92,12 +92,18 @@ def generate_trend_reports(
     lookback_days=None,
     units_filter=None,
     make_mirror=True,
+    include_spc=None,
 ):
     """Render one trend PDF + CSV per unit for ``tier`` and zip them.
 
     Returns ``(zip_path, summary)`` where ``summary`` carries per-unit render
     results, flag totals and skip reasons (same contract as the QA archive).
+    ``include_spc`` (task 6.5): adds a per-machine SPC Monthly Section PDF to
+    the zip; defaults to True for the periodic (monthly-cadence) tier, off
+    for daily. Existing per-unit entries are untouched either way.
     """
+    if include_spc is None:
+        include_spc = tier != "daily"
     now = timezone.now()
     lookback = lookback_days or (
         DAILY_LOOKBACK_DAYS if tier == "daily" else PERIODIC_LOOKBACK_DAYS
@@ -106,6 +112,7 @@ def generate_trend_reports(
     label = now.strftime("%Y-%m")
 
     rendered = []
+    rendered_units = []
     skipped = []
     files = {}
 
@@ -138,12 +145,30 @@ def generate_trend_reports(
                 "n_warn": flag_counts["warn"],
             }
         )
+        rendered_units.append(unit)
 
     zip_name = "%s_trends_%s.zip" % (tier, label)
     zip_path = _resolve_zip_path(out_zip_path, zip_name)
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for arcname, data in files.items():
             zf.writestr(arcname, data)
+
+    spc_units_added = []
+    if include_spc:
+        from qatrack.reports.qc import spc_section
+
+        with zipfile.ZipFile(zip_path, "a", zipfile.ZIP_DEFLATED) as zf:
+            for unit in sorted({u for u in rendered_units}, key=lambda u: u.name):
+                try:
+                    pdf = spc_section.build_spc_section_pdf(
+                        unit, window_start.date(), now.date()
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.exception("SPC section failed for %s", unit.name)
+                    continue
+                if pdf:
+                    zf.writestr(f"spc_month_{unit.name}.pdf", pdf)
+                    spc_units_added.append(unit.name)
 
     summary = {
         "tier": tier,
@@ -156,6 +181,7 @@ def generate_trend_reports(
         "n_warn": sum(r["n_warn"] for r in rendered),
         "rendered": rendered,
         "skipped": skipped,
+        "spc_sections": spc_units_added,
     }
     logger.info(
         "Trend reports (%s) %s: %d units rendered, %d skipped, %d action flags",
