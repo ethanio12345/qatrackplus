@@ -210,12 +210,26 @@ dashboard:
       - label: Energy
         patterns: ["*energy_factor", "*beam_quality*"]
     simulation:
-      - label: HU constancy
-        patterns: ["hu_*", "*_hu"]
-      - label: Noise
-        patterns: ["*noise*"]
-      - label: Uniformity
-        patterns: ["*uniformity*"]
+      - label: "CT"
+        unit_types: ["SOMATOM Definition AS"]
+        columns:
+          - label: HU constancy
+            patterns: ["hu_*", "*_hu"]
+          - label: Noise
+            patterns: ["*noise*", "*_hu_standard_deviation"]
+          - label: Uniformity
+            patterns: ["*uniformity*"]
+          - label: Geometry
+            patterns: ["*couch*", "*laser*", "*geometry*"]
+      - label: "MRI"
+        unit_types: ["Imaging Device"]
+        columns:
+          - label: Frequency
+            patterns: ["*central_frequency*", "*b0_*"]
+          - label: Tx gain
+            patterns: ["*transmit_gain*"]
+          - label: Ghosting/SNR
+            patterns: ["*ghosting*", "*_snr*"]
     dosimetry:
       - label: SR-90 constancy
         patterns: ["sr_90_constancy*"]

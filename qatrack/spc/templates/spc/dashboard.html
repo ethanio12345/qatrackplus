@@ -37,64 +37,75 @@
       {% endfor %}
     </div>
 
-    {% if matrix_cols %}
+    {% for matrix in matrices %}
       <h2>
-        {% trans "Treatment — drift sentinels" %}
-        <small class="text-muted">{% trans "worst current state per machine — the TG-142 primary indicators" %}</small>
+        {{ matrix.label }} — {% trans "drift sentinels" %}
+        <small class="text-muted">{% trans "worst current state per machine — the primary indicators" %}</small>
       </h2>
-      <table class="table table-condensed table-hover" style="max-width: 900px;">
-        <thead>
-          <tr>
-            <th>{% trans "Machine" %}</th>
-            {% for col in matrix_cols %}<th>{{ col.label }}</th>{% endfor %}
-          </tr>
-        </thead>
-        <tbody>
-          {% for m in matrix_machines %}
+      {% for group in matrix.groups %}
+        {% if group.label %}<h3>{{ group.label }}</h3>{% endif %}
+        <table class="table table-condensed table-hover" style="max-width: 900px;">
+          <thead>
             <tr>
-              <th><a href="{% url 'spc:class-table' 'treatment' %}?unit={{ m.pk }}">{{ m.name }}</a></th>
-              {% for cell in m.cells %}
-                <td>
-                  {% if cell.n %}
-                    <a href="{% url 'spc:class-table' 'treatment' %}?unit={{ m.pk }}"
-                       title="{{ cell.n }} series">
-                      <span class="label {% if cell.status == 'action' %}label-danger{% elif cell.status == 'warn' %}label-warning{% elif cell.status == 'ok' %}label-success{% else %}label-default{% endif %}">
-                        {{ cell.status }}{% if cell.red_amber %} · red/amber{% endif %}
-                      </span>
-                    </a>
-                    {% if cell.energies %}
-                      <details style="margin-top: 2px;">
-                        <summary style="font-size: 10px; cursor: pointer; color: #999;">per energy</summary>
-                        <table class="table table-condensed" style="margin: 2px 0 0 0; font-size: 11px;">
-                          <tbody>
-                            {% for e in cell.energies %}
-                              <tr>
-                                <td style="border: none; padding: 0 6px 0 0;">{{ e.key }}</td>
-                                <td style="border: none; padding: 0;">
-                                  <span class="label {% if e.status == 'action' %}label-danger{% elif e.status == 'warn' %}label-warning{% elif e.status == 'ok' %}label-success{% else %}label-default{% endif %}"
-                                        title="{{ e.n }} series">
-                                    {{ e.status }}{% if e.red_amber %} · red/amber{% endif %}
-                                  </span>
-                                </td>
-                              </tr>
-                            {% endfor %}
-                          </tbody>
-                        </table>
-                      </details>
-                    {% endif %}
-                  {% else %}
-                    <span class="text-muted">—</span>
-                  {% endif %}
-                </td>
-              {% endfor %}
+              <th>{% trans "Machine" %}</th>
+              {% for col in group.columns %}<th>{{ col.label }}</th>{% endfor %}
             </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {% for m in group.machines %}
+              <tr>
+                <th><a href="{% url 'spc:class-table' matrix.slug %}?unit={{ m.pk }}">{{ m.name }}</a></th>
+                {% for cell in m.cells %}
+                  <td>
+                    {% if cell.n %}
+                      <a href="{% url 'spc:class-table' matrix.slug %}?unit={{ m.pk }}"
+                         title="{{ cell.n }} series">
+                        {% if cell.status == 'no_data' %}
+                          <span class="text-muted">{% trans "no data" %}</span>
+                        {% else %}
+                          <span class="label {% if cell.status == 'action' %}label-danger{% elif cell.status == 'warn' %}label-warning{% elif cell.status == 'ok' %}label-success{% else %}label-default{% endif %}">
+                            {{ cell.status }}{% if cell.red_amber %} · red/amber{% endif %}
+                          </span>
+                        {% endif %}
+                      </a>
+                      {% if cell.energies %}
+                        <details style="margin-top: 2px;">
+                          <summary style="font-size: 10px; cursor: pointer; color: #999;">per energy</summary>
+                          <table class="table table-condensed" style="margin: 2px 0 0 0; font-size: 11px;">
+                            <tbody>
+                              {% for e in cell.energies %}
+                                <tr>
+                                  <td style="border: none; padding: 0 6px 0 0;">{{ e.key }}</td>
+                                  <td style="border: none; padding: 0;">
+                                    {% if e.status == 'no_data' %}
+                                      <span class="text-muted" title="{{ e.n }} series">{% trans "no data" %}</span>
+                                    {% else %}
+                                      <span class="label {% if e.status == 'action' %}label-danger{% elif e.status == 'warn' %}label-warning{% elif e.status == 'ok' %}label-success{% else %}label-default{% endif %}"
+                                            title="{{ e.n }} series">
+                                        {{ e.status }}{% if e.red_amber %} · red/amber{% endif %}
+                                      </span>
+                                    {% endif %}
+                                  </td>
+                                </tr>
+                              {% endfor %}
+                            </tbody>
+                          </table>
+                        </details>
+                      {% endif %}
+                    {% else %}
+                      <span class="text-muted">—</span>
+                    {% endif %}
+                  </td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% endfor %}
       <p class="text-muted">
-        {% trans "Red/amber marks series whose forecast crosses an action level soon. Hidden: decommissioned and fixture units (scope.yaml)." %}
+        {% trans "Red/amber marks series whose forecast crosses an action level soon. No-data cells: the test is configured in QATrack but has never been performed. Hidden: decommissioned and fixture units (scope.yaml)." %}
       </p>
-    {% endif %}
+    {% endfor %}
   </div>
 </div>
 {% endblock %}

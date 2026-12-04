@@ -223,9 +223,27 @@ def patterns_q(patterns):
     return Q(metric_family__iregex=regex) | Q(test__name__iregex=regex)
 
 
-def matrix_columns(class_slug):
-    """Sentinel columns [{label, patterns}] for a class's landing matrix."""
-    return list(load_dashboard_config().matrix.get(class_slug, []))
+def matrix_groups(class_slug):
+    """Sentinel column groups for a class's landing matrix.
+
+    scope.yaml lists plain columns [{label, patterns}] — wrapped as a single
+    class-wide group — or entries carrying a ``columns`` key to split the
+    class by modality (simulation: CT vs MRI), each optionally with its own
+    ``unit_types`` (falling back to the class's).
+    """
+    raw = load_dashboard_config().matrix.get(class_slug, [])
+    if not raw:
+        return []
+    if "columns" in raw[0]:
+        return [
+            {
+                "unit_types": list(e.get("unit_types", [])) or None,
+                "label": e.get("label", ""),
+                "columns": [dict(c) for c in e.get("columns", [])],
+            }
+            for e in raw
+        ]
+    return [{"unit_types": None, "label": "", "columns": [dict(c) for c in raw]}]
 
 
 def series_matches(series, patterns):

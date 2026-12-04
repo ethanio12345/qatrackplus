@@ -86,6 +86,12 @@ def _series(
     return series
 
 
+def _machines(response, class_slug, group=0):
+    """Machines by name for a class's landing-matrix group."""
+    entry = {m["slug"]: m for m in response.context["matrices"]}[class_slug]
+    return {m["name"]: m for m in entry["groups"][group]["machines"]}
+
+
 class TestConfig(TestCase):
     def test_classes_and_hidden_load(self):
         config = scope.load_dashboard_config()
@@ -202,9 +208,13 @@ class TestLandingDashboard(TestCase):
         assert cards["dosimetry"]["n_series"] == 1  # the Farmer output series
         assert cards["treatment"]["red_amber"] == 1
 
-        cols = [c["label"] for c in response.context["matrix_cols"]]
+        groups = {m["slug"]: m for m in response.context["matrices"]}["treatment"][
+            "groups"
+        ]
+        assert len(groups) == 1
+        cols = [c["label"] for c in groups[0]["columns"]]
         assert cols == ["Output", "Flatness", "Symmetry", "Energy"]
-        machines = {m["name"]: m for m in response.context["matrix_machines"]}
+        machines = _machines(response, "treatment")
         assert "PTW Farmer: 8451" not in machines
         la224_row = machines["LA224: H196406"]
         cells = {c["label"]: c for c in la224_row["cells"]}
@@ -225,7 +235,7 @@ class TestLandingDashboard(TestCase):
         _series(unit, "fff10", family="10fff_dose_output")
 
         response = self.client.get(reverse("spc:dashboard"))
-        machines = {m["name"]: m for m in response.context["matrix_machines"]}
+        machines = _machines(response, "treatment")
         row = machines["LA524: H196713"]
         output = {c["label"]: c for c in row["cells"]}["Output"]
         assert output["status"] == "warn"  # worst across energies
@@ -238,11 +248,77 @@ class TestLandingDashboard(TestCase):
         mpc = _series(unit, "mpcout", family="beamgroup_beamoutputchange", energy="6x")
         _ = mpc
         response = self.client.get(reverse("spc:dashboard"))
-        machines = {m["name"]: m for m in response.context["matrix_machines"]}
+        machines = _machines(response, "treatment")
         row = machines["LA524: H196713"]
         output = {c["label"]: c for c in row["cells"]}["Output"]
         keys = {e["key"] for e in output["energies"]}
         assert "6X" in keys
+
+    def test_matrix_marks_never_measured_series_no_data(self):
+        """Zero-point series (configured but never performed) read no_data,
+        distinct from insufficient, and never mask a measured energy."""
+        unit = _typed_unit("LA524: H196713", "TrueBeam")
+        _series(unit, "out6", family="6mv_dose_output", forecast="ok")
+        _series(unit, "out18", family="18mv_dose_output", n=0)
+
+        response = self.client.get(reverse("spc:dashboard"))
+        machines = _machines(response, "treatment")
+        output = {c["label"]: c for c in machines["LA524: H196713"]["cells"]}["Output"]
+        assert output["status"] == "ok"  # no_data ranks below ok
+        energies = {e["key"]: e for e in output["energies"]}
+        assert energies["6MV"]["status"] == "ok"
+        assert energies["18MV"]["status"] == "no_data"
+
+        quiet = _typed_unit("RFT26: H197686", "Treatment LINAC")
+        _series(quiet, "out18", family="18mv_dose_output", n=0)
+        response = self.client.get(reverse("spc:dashboard"))
+        machines = _machines(response, "treatment")
+        cells = {c["label"]: c for c in machines["RFT26: H197686"]["cells"]}
+        assert cells["Output"]["status"] == "no_data"
+
+    def test_simulation_matrix_splits_by_modality(self):
+        """Simulation has CT columns and MRI columns — an MRI unit is not
+        rated against HU sentinels it can never satisfy."""
+        ct = _typed_unit("BCHC CT", "SOMATOM Definition AS")
+        mri = _typed_unit("CPMCC MRI23 Magnetom Vida 3T", "Imaging Device")
+        _series(ct, "hu1", family="1_centre_hu", forecast="ok")
+        _series(ct, "couch", family="vertical_couch_movement_accuracy_0", forecast="ok")
+        _series(
+            mri,
+            "freq",
+            family="central_frequency_01_central_frequency_hz",
+            forecast="ok",
+        )
+        _series(mri, "gain", family="transmit_gain_baseline", forecast="ok")
+
+        response = self.client.get(reverse("spc:dashboard"))
+        entry = {m["slug"]: m for m in response.context["matrices"]}["simulation"]
+        assert [g["label"] for g in entry["groups"]] == ["CT", "MRI"]
+        ct_group, mri_group = entry["groups"]
+        assert [c["label"] for c in ct_group["columns"]] == [
+            "HU constancy",
+            "Noise",
+            "Uniformity",
+            "Geometry",
+        ]
+        assert [c["label"] for c in mri_group["columns"]] == [
+            "Frequency",
+            "Tx gain",
+            "Ghosting/SNR",
+        ]
+        ct_machines = {m["name"]: m for m in ct_group["machines"]}
+        mri_machines = {m["name"]: m for m in mri_group["machines"]}
+        assert "CPMCC MRI23 Magnetom Vida 3T" not in ct_machines
+        assert "BCHC CT" not in mri_machines
+        cells_ct = {c["label"]: c for c in ct_machines["BCHC CT"]["cells"]}
+        assert cells_ct["HU constancy"]["status"] == "ok"
+        assert cells_ct["Geometry"]["status"] == "ok"
+        cells_mri = {
+            c["label"]: c for c in mri_machines["CPMCC MRI23 Magnetom Vida 3T"]["cells"]
+        }
+        assert cells_mri["Frequency"]["status"] == "ok"
+        assert cells_mri["Tx gain"]["status"] == "ok"
+        assert cells_mri["Ghosting/SNR"]["n"] == 0
 
     def test_unauthorised_denied(self):
         nobody = User.objects.create_user(username="dashno", password="pw")

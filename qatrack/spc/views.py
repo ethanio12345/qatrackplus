@@ -146,8 +146,10 @@ def _overview_queryset():
 
 CLASS_ORDER = ("treatment", "simulation", "dosimetry", "other")
 
-#: worst-first ranking of display_status for matrix cells
-_STATUS_RANK = {"insufficient": 0, "no_signal": 1, "ok": 2, "warn": 3, "action": 4}
+#: worst-first ranking of display_status for matrix cells. ``no_data`` =
+#: zero ingested points ever (configured-but-never-performed tests) — kept
+#: distinct from ``insufficient`` (re-baselined, re-accumulating).
+_STATUS_RANK = {"no_data": 0, "insufficient": 1, "ok": 2, "warn": 3, "action": 4}
 
 #: leading energy token in metric families: 6mv_…, 10fff_…, 9mev_…,
 #: filter_9_300kv_… (DXR kV filters)
@@ -194,87 +196,103 @@ def _group_rows_by_class(rows):
 
 
 def _matrix_data(class_slug="treatment"):
-    """Machine × sentinel matrix for the landing page, with per-energy
-    breakdowns inside every cell.
+    """Machine × sentinel matrix groups for the landing page, with
+    per-energy breakdowns inside every cell.
 
-    Returns (columns, machines): columns = [{label, patterns}]; machines =
-    [{pk, name, cells}] with ``cells`` a LIST aligned to the columns order —
-    each cell {label, status, red_amber, n, energies} carries the worst
-    current display_status across the machine's series matching that
-    sentinel, plus the per-energy statuses so each beam's first alert is
-    visible (6X vs 10X vs 10FFF…). Only machines with at least one
-    sentinel-matching series appear.
+    Returns [{label, columns, machines}] — a class may split into modality
+    groups (simulation: CT vs MRI), each with its own columns and machines;
+    ``machines`` = [{pk, name, cells}] aligned to the group's column order.
+    Each cell {label, status, red_amber, n, energies} carries the worst
+    status across the machine's series matching that sentinel plus the
+    per-energy statuses so each beam's first alert is visible (6X vs 10X vs
+    10FFF…). Series with zero ingested points read ``no_data`` — configured
+    but never performed — not ``insufficient``. Only machines with at least
+    one sentinel-matching series appear.
     """
-    cols = scope.matrix_columns(class_slug)
-    if not cols:
-        return [], []
     cls = next(
         (c for c in load_dashboard_config().classes if c.slug == class_slug), None
     )
-    if cls is None:
-        return cols, []
-    union_q = Q()
-    for col in cols:
-        union_q |= scope.patterns_q(col["patterns"])
-    rows = list(
-        _overview_queryset()
-        .filter(unit__type__name__in=cls.unit_types)
-        .filter(union_q)
-        .order_by("unit__name", "name")
-    )
-    machines = {}
-    for row in rows:
-        machine = machines.setdefault(
-            row.unit.pk,
-            {
-                "pk": row.unit.pk,
-                "name": row.unit.name,
-                "cells": [
-                    {
-                        "label": col["label"],
-                        "status": "insufficient",
-                        "red_amber": False,
-                        "n": 0,
-                        "energies": {},
-                    }
-                    for col in cols
-                ],
-            },
+    groups_cfg = scope.matrix_groups(class_slug)
+    if cls is None or not groups_cfg:
+        return []
+    groups = []
+    for gcfg in groups_cfg:
+        cols = gcfg["columns"]
+        unit_types = gcfg["unit_types"] or cls.unit_types
+        union_q = Q()
+        for col in cols:
+            union_q |= scope.patterns_q(col["patterns"])
+        rows = list(
+            _overview_queryset()
+            .filter(unit__type__name__in=unit_types)
+            .filter(union_q)
+            .annotate(npts=Count("points"))
+            .order_by("unit__name", "name")
         )
-        for cell, col in zip(machine["cells"], cols):
-            if not scope.series_matches(row, col["patterns"]):
-                continue
-            energy = _energy_key(row)
-            bucket = cell["energies"].setdefault(
-                energy,
-                {"key": energy, "status": "insufficient", "red_amber": False, "n": 0},
+        machines = {}
+        for row in rows:
+            machine = machines.setdefault(
+                row.unit.pk,
+                {
+                    "pk": row.unit.pk,
+                    "name": row.unit.name,
+                    "cells": [
+                        {
+                            "label": col["label"],
+                            "status": "no_data",
+                            "red_amber": False,
+                            "n": 0,
+                            "energies": {},
+                        }
+                        for col in cols
+                    ],
+                },
             )
-            bucket["n"] += 1
-            status = "ok" if row.display_status == "no_signal" else row.display_status
-            if _STATUS_RANK.get(status, 0) > _STATUS_RANK.get(bucket["status"], 0):
-                bucket["status"] = status
-            if row.forecast_state in ("red", "amber"):
-                bucket["red_amber"] = True
-    for machine in machines.values():
-        for cell in machine["cells"]:
-            buckets = list(cell["energies"].values())
-            cell["n"] = sum(b["n"] for b in buckets)
-            if buckets:
-                worst = max(buckets, key=lambda b: _STATUS_RANK.get(b["status"], 0))
-                cell["status"] = worst["status"]
-                cell["red_amber"] = any(b["red_amber"] for b in buckets)
-            cell["energies"] = sorted(buckets, key=lambda b: b["key"])
-    ordered = sorted(machines.values(), key=lambda m: m["name"].lower())
-    return cols, ordered
+            for cell, col in zip(machine["cells"], cols):
+                if not scope.series_matches(row, col["patterns"]):
+                    continue
+                energy = _energy_key(row)
+                bucket = cell["energies"].setdefault(
+                    energy,
+                    {"key": energy, "status": "no_data", "red_amber": False, "n": 0},
+                )
+                bucket["n"] += 1
+                if row.npts == 0:
+                    status = "no_data"  # configured, never performed
+                elif row.display_status == "no_signal":
+                    status = "ok"  # "no signal yet" is healthy on the sentinel board
+                else:
+                    status = row.display_status
+                if _STATUS_RANK.get(status, 0) > _STATUS_RANK.get(bucket["status"], 0):
+                    bucket["status"] = status
+                if row.forecast_state in ("red", "amber"):
+                    bucket["red_amber"] = True
+        for machine in machines.values():
+            for cell in machine["cells"]:
+                buckets = list(cell["energies"].values())
+                cell["n"] = sum(b["n"] for b in buckets)
+                if buckets:
+                    worst = max(buckets, key=lambda b: _STATUS_RANK.get(b["status"], 0))
+                    cell["status"] = worst["status"]
+                    cell["red_amber"] = any(b["red_amber"] for b in buckets)
+                cell["energies"] = sorted(buckets, key=lambda b: b["key"])
+        groups.append(
+            {
+                "label": gcfg["label"],
+                "columns": cols,
+                "machines": sorted(machines.values(), key=lambda m: m["name"].lower()),
+            }
+        )
+    return groups
 
 
 @login_required
 @xframe_options_sameorigin
 def dashboard(request):
     """SPC landing page: one card per equipment class — treatment /
-    simulation / dosimetry — with the numbers that matter, plus the
-    machine × sentinel matrix (output / flatness / symmetry / energy) that
-    surfaces the TG-142 drift indicators first."""
+    simulation / dosimetry — with the numbers that matter, plus a
+    machine × sentinel matrix per class (modality-split where configured)
+    that surfaces the drift indicators first."""
     if not user_can_view_charts(request.user):
         return HttpResponseForbidden("SPC chart access required.")
 
@@ -309,11 +327,15 @@ def dashboard(request):
                 ).count(),
             }
         )
-    cols, machines = _matrix_data("treatment")
+    matrices = []
+    for cls in classes:
+        groups = _matrix_data(cls.slug)
+        if groups:
+            matrices.append({"slug": cls.slug, "label": cls.label, "groups": groups})
     return render(
         request,
         "spc/dashboard.html",
-        {"cards": cards, "matrix_cols": cols, "matrix_machines": machines},
+        {"cards": cards, "matrices": matrices},
     )
 
 
