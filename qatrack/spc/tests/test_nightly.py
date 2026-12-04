@@ -187,6 +187,8 @@ class TestRunNightly(VerificationBase):
     def test_watermark_prefilter_skips_quiet_series(self):
         """The aggregate map drives visitation: a series whose watermark
         already covers its newest instance is NOT ingested again."""
+        self.series.last_watermark = timezone.now()  # stamped: not due
+        self.series.save(update_fields=["last_watermark"])
         quiet = _make_series(name="nightlyquiet", seed=91)
         quiet.last_watermark = _aware(2026, 12, 1)
         quiet.save(update_fields=["last_watermark"])
@@ -207,6 +209,32 @@ class TestRunNightly(VerificationBase):
             nightly.run_nightly(budget_minutes_value=5, verify_fraction_value=1.0)
         called = [c.args[0].pk for c in ingest_mock.call_args_list]
         assert called == [fresh.pk]
+
+    def test_prefilter_visits_unstamped_series_the_map_cannot_see(self):
+        """A never-stamped series holding points but with NO qualifying
+        instances (backfilled-then-cleanup) is invisible to the instance
+        map — it must still be visited once for the stamp-from-points path."""
+        stuck = _make_series(name="nightlyinvisible", seed=77)
+        t = timezone.make_aware(datetime.datetime(2026, 12, 1, 9))
+        last = None
+        for _ in range(5):
+            t += datetime.timedelta(hours=24)
+            last = models.SpcPoint.objects.create(
+                series=stuck, work_completed=t, value_raw=1.0, value_clean=1.0
+            )
+        stuck.last_watermark = None
+        stuck.save(update_fields=["last_watermark"])
+
+        with (
+            mock.patch.object(nightly, "_newest_instance_by_series", return_value={}),
+            mock.patch.object(
+                nightly, "ingest_series", wraps=nightly.ingest_series
+            ) as spy,
+        ):
+            nightly.incremental_pass()
+        assert [c.args[0].pk for c in spy.call_args_list] == [stuck.pk]
+        stuck.refresh_from_db()
+        assert stuck.last_watermark == last.work_completed
 
     def test_skip_flags(self):
         with mock.patch.object(nightly, "ingest_series") as ingest_mock:

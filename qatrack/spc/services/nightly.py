@@ -205,22 +205,34 @@ def incremental_pass(budget_until=None, stdout=None):
     One aggregate query finds the newest TestInstance per (unit, test); a
     series is visited only when that is NEWER than its watermark (or the
     series was never ingested), so quiet series never enter Python — a
-    quiet tick sweeps the whole registry in seconds. Each visited
-    ``ingest_series`` appends new points and evaluates via the append path.
+    quiet tick sweeps the whole registry in seconds. Never-stamped series
+    that already hold points (backfilled, then their instances were
+    skipped/emptied — invisible to the instance map) are also visited once
+    for the stamp-from-points path. Each visited ``ingest_series`` appends
+    new points and evaluates via the append path.
     """
     started = time.monotonic()
     touched = points = filtered = 0
     latest_by_series = _newest_instance_by_series()
+    stampable = set(
+        models.SpcPoint.objects.filter(
+            series__enabled=True, series__last_watermark__isnull=True
+        )
+        .values_list("series_id", flat=True)
+        .distinct()
+    )
     qs = models.SpcSeries.objects.filter(enabled=True, test__isnull=False).order_by(
         "-last_watermark"
     )
-    due = [
-        series
-        for series in qs
-        if (latest := latest_by_series.get((series.unit_id, series.test_id)))
-        is not None
-        and (series.last_watermark is None or latest > series.last_watermark)
-    ]
+    due = []
+    for series in qs:
+        latest = latest_by_series.get((series.unit_id, series.test_id))
+        if latest is not None and (
+            series.last_watermark is None or latest > series.last_watermark
+        ):
+            due.append(series)
+        elif series.last_watermark is None and series.pk in stampable:
+            due.append(series)
     for series in due:
         if budget_until is not None and time.monotonic() >= budget_until:
             break
