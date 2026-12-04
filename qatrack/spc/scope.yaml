@@ -79,7 +79,9 @@ areas:
       - name_regex: "Flatness"
         plausibility: {min: 50.0, max: 200.0}
       - name_regex: "Symmetry"
-        plausibility: {min: -10.0, max: 10.0} # signed % delta
+        # signed % delta on most units; some (Coast/Outback daily lists)
+        # record a ratio-% around 100 — the window must accept both
+        plausibility: {min: -10.0, max: 200.0}
       - name_regex: "Center|Field Width"
         forecast_eligible: false
 
@@ -135,7 +137,9 @@ areas:
       # generic matcher below stays delta-style for the percent/delta metrics
       # it was written for.
       - name_regex: "Output"
-        plausibility: {min: 0.0, max: 130.0} # absolute percent (~100 nominal)
+        # ~100 % on most units, but some legacy "Output" tests record meter
+        # values (MU/readings, hundreds to thousands) — accept the union
+        plausibility: {min: 0.0, max: 30000.0}
       - name_regex: "Flatness"
         plausibility: {min: 50.0, max: 200.0} # ratio-% around 100
       - name_regex: "Peaks"
