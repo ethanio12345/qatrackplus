@@ -106,7 +106,13 @@ areas:
     list_prefix: "3.Sim.MRI."
     tier_from_frequency: true
     matchers:
-      - name_regex: "Frequency|FWHM|Gain|Shift|Distance"
+      # Frequency/FWHM tests may record absolute RF frequency (Hz, ~1e8 on
+      # 3T) or small drift values; Gain may be absolute — wide windows
+      - name_regex: "Frequency|FWHM"
+        plausibility: {min: -1000000000.0, max: 1000000000.0}
+      - name_regex: "Gain"
+        plausibility: {min: 0.0, max: 10000.0}
+      - name_regex: "Shift|Distance"
         plausibility: {min: -50.0, max: 50.0}
 
   # ----------------------------------------------------------------- Chambers
