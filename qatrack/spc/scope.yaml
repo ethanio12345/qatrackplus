@@ -9,6 +9,9 @@
 # Matcher fields override the area defaults:
 #   forecast_eligible / forecast_levels (fractions) / fleet_eligible /
 #   plausibility {min, max} (physical range; Hampel window/k come from defaults).
+#   Ranges must match the VALUE CONVENTION of the matched tests: absolute-scale
+#   readings (output ~100 %, HU, positions in mm, currents in pA) need wide
+#   absolute windows; delta/percent-change readings get tight symmetric ones.
 
 defaults:
   hampel_window: 21
@@ -65,13 +68,18 @@ areas:
     forecast_eligible: true
     fleet_eligible: false
     matchers:
+      # Absolute-scale readings: nominal output sits at ~100 %, flatness is a
+      # ratio-% around 100 (FFF higher). Delta-style ranges here rejected
+      # every reading — 402 registry series were "all-filtered" this way.
       - name_regex: "Dose Output"
         forecast_levels: [0.01, 0.02, 0.03]
-        plausibility: {min: -15.0, max: 15.0}
+        plausibility: {min: 0.0, max: 130.0}
       - name_regex: "Energy"
         forecast_eligible: false
-      - name_regex: "Flatness|Symmetry"
-        plausibility: {min: -10.0, max: 10.0}
+      - name_regex: "Flatness"
+        plausibility: {min: 50.0, max: 200.0}
+      - name_regex: "Symmetry"
+        plausibility: {min: -10.0, max: 10.0} # signed % delta
       - name_regex: "Center|Field Width"
         forecast_eligible: false
 
@@ -89,7 +97,7 @@ areas:
     tier_from_frequency: true
     matchers:
       - name_regex: "HU|Noise|Scaling|Distortion|Resolution|Uniformity|Contrast|CNR|Slice|Laser|Couch|Geometry|Z-Axis"
-        plausibility: {min: -200.0, max: 200.0}
+        plausibility: {min: -2000.0, max: 4000.0} # covers absolute HU (air ~ -1000) and mm metrics
 
   # --------------------------------------------------------------------- MRI
   - name: mri
@@ -104,10 +112,15 @@ areas:
     list_prefix: "2.Phys.Chamber."
     tier: quarterly
     matchers:
-      - name_regex: "Difference|Corrected|ktp|Background|Reading|Leakage"
+    matchers:
+      - name_regex: "Difference|ktp|Background"
         forecast_eligible: true
         forecast_levels: [0.005, 0.02]
-        plausibility: {min: -20.0, max: 20.0}
+        plausibility: {min: -20.0, max: 20.0} # deltas/ratios
+      - name_regex: "Corrected|Reading|Leakage"
+        forecast_eligible: true
+        forecast_levels: [0.005, 0.02]
+        plausibility: {min: -1000.0, max: 1000.0} # absolute currents/readings (pA/nC)
 
   # ------------------------------------------------------------- Monthly linac
   # "M" prefix catches the canonical "5.Tmt.Linac.Monthly - *" suites and the
@@ -118,6 +131,17 @@ areas:
     list_prefix: "5.Tmt.Linac.M"
     tier: monthly
     matchers:
+      # Absolute-scale metrics FIRST (matchers are first-match-wins); the
+      # generic matcher below stays delta-style for the percent/delta metrics
+      # it was written for.
+      - name_regex: "Output"
+        plausibility: {min: 0.0, max: 130.0} # absolute percent (~100 nominal)
+      - name_regex: "Flatness"
+        plausibility: {min: 50.0, max: 200.0} # ratio-% around 100
+      - name_regex: "Peaks"
+        plausibility: {min: 0.0, max: 1000.0} # peak counts
+      - name_regex: "Position"
+        plausibility: {min: -10.0, max: 250.0} # absolute mm positions
       - name_regex: "Output|Flatness|Symmetry|Penumbra|Inflection|Wedge|Energy|Coincidence|Laser|Winston|Shift|Gamma|MLC|Deviation|Normalisation|Normalization|Distance|Dose Diff|Position"
         plausibility: {min: -30.0, max: 30.0}
 
