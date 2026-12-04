@@ -142,6 +142,9 @@ areas:
         plausibility: {min: 0.0, max: 30000.0}
       - name_regex: "Flatness"
         plausibility: {min: 50.0, max: 200.0} # ratio-% around 100
+      - name_regex: "Symmetry"
+        # signed % delta on most units; ratio-% (~100) on Coast/Outback
+        plausibility: {min: -10.0, max: 200.0}
       - name_regex: "Peaks"
         plausibility: {min: 0.0, max: 1000.0} # peak counts
       - name_regex: "Position"
