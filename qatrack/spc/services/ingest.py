@@ -130,10 +130,43 @@ def ingest_series(series, limit=None):
     qs = new_instances_queryset(series)
     if limit:
         qs = qs[:limit]
+    instances = list(qs)
     max_wc = series.last_watermark
+    if not instances:
+        # Nothing qualifying. Most commonly a series whose data was
+        # bulk-backfilled before the myQA cleanup flagged those instances
+        # skipped/empty: the queryset is now permanently empty, so max_wc
+        # could never be derived and the tick re-visited the series forever
+        # (thousands of series were stuck watermark-None this way). Stamp
+        # from the newest point already held — future instances newer than
+        # it are still caught. Zero-point series stay unstamped so backdated
+        # catch-up entries are never missed.
+        if series.last_watermark is None:
+            last = (
+                series.points.order_by("-work_completed")
+                .values_list("work_completed", flat=True)
+                .first()
+            )
+            if last is not None:
+                series.last_watermark = last
+                series.save(update_fields=["last_watermark", "modified"])
+        return stats
+    # Dedup-first: build rows only for instances the backfill has not
+    # already covered. Until a watermark-None series' first stamp lands,
+    # every pass re-polled its whole history — rebuilding every point row
+    # via bulk_create(ignore_conflicts) AND re-running PELT on each visit.
+    existing = set(
+        models.SpcPoint.objects.filter(
+            series=series, test_instance_id__in=[ti.pk for ti in instances]
+        ).values_list("test_instance_id", flat=True)
+    )
     batch = []  # test_list_instance ids touched, for leaf-residual recomputation
     new_points = []
-    for ti in qs.iterator():
+    for ti in instances:
+        if max_wc is None or ti.work_completed > max_wc:
+            max_wc = ti.work_completed
+        if ti.pk in existing:
+            continue
         value = ti.value
         ok_range = _physical_range_ok(series, value)
         new_points.append(
@@ -150,8 +183,6 @@ def ingest_series(series, limit=None):
         stats["points"] += 1
         if not ok_range:
             stats["filtered"] += 1
-        if max_wc is None or ti.work_completed > max_wc:
-            max_wc = ti.work_completed
         if LEAF_RE.search(series.test.slug or ""):
             batch.append(ti.test_list_instance_id)
     if new_points:

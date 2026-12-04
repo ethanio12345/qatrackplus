@@ -196,6 +196,66 @@ def test_incremental_pass_prefilters_untouched_series():
     assert series_b.last_watermark is not None
 
 
+def test_dedup_first_visit_is_cheap_for_backfilled_series():
+    """A watermark-None series whose points already cover its instances
+    (backfill ran, stamp never landed) must re-ingest NOTHING and skip the
+    tail recompute — yet still get its watermark stamped."""
+    from unittest import mock
+
+    from qatrack.spc.services import recompute as recompute_mod
+
+    unit, test, _, utc = make_area_fixture(
+        list_name="MPC: Beam Checks C",
+        slug="beamgroup_beamoutputchange_per_6c",
+        test_name="6C Beam Output Change",
+    )
+    series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))
+    _add_instance(utc, test, 0.5, timezone.now() - datetime.timedelta(days=1))
+    ingest_series(series)
+    series.refresh_from_db()
+    stamp = series.last_watermark
+    n_points = series.points.count()
+
+    # as if the stamp had never landed (the stuck-registry state)
+    series.last_watermark = None
+    series.save(update_fields=["last_watermark"])
+
+    with mock.patch.object(recompute_mod, "recompute_series_tail") as spy:
+        stats = ingest_series(series)
+    assert stats["points"] == 0  # dedup-first: nothing rebuilt
+    assert not spy.called  # no PELT on fully-covered history
+    assert series.points.count() == n_points
+    series.refresh_from_db()
+    assert series.last_watermark == stamp
+
+
+def test_empty_queryset_series_get_stamped_from_points():
+    """Backfilled-then-cleanup series: every instance flagged skipped, so
+    new_instances_queryset is empty — the watermark must still stamp from
+    the newest held point, or the tick re-visits the series forever."""
+    unit, test, _, utc = make_area_fixture(
+        list_name="MPC: Beam Checks D",
+        slug="beamgroup_beamoutputchange_per_6d",
+        test_name="6D Beam Output Change",
+    )
+    series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))
+    ti = _add_instance(utc, test, 0.5, timezone.now() - datetime.timedelta(days=1))
+    ingest_series(series)
+    series.refresh_from_db()
+    stamp = series.last_watermark
+
+    # simulate the myQA cleanup flagging the instance skipped
+    ti.skipped = True
+    ti.save(update_fields=["skipped"])
+    series.last_watermark = None
+    series.save(update_fields=["last_watermark"])
+
+    stats = ingest_series(series)
+    assert stats["points"] == 0
+    series.refresh_from_db()
+    assert series.last_watermark == stamp
+
+
 def test_list_migration_keeps_series():
     unit, test, _, utc = make_area_fixture()
     series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))
