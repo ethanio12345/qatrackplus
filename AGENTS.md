@@ -397,8 +397,24 @@ start date at deploy (AGENTS note + `pdf/spc_shadow_start.md`); sign-off
   (default 1/14 → ≈5 min/night) of the registry, never-verified first, inside
   `SPC_NIGHTLY_BUDGET_MINUTES` (default 45). Frozen baselines +
   diff-limited writes make a stable series a zero-write no-op.
-- **~3,000 enabled series have no segments** (no data or all-filtered) —
-  expected, not a fault; they render "insufficient"/"not forecast".
+- **~3,000 enabled series have no segments** (no data yet, or too few points
+  for a baseline, e.g. monthly tests with < settle points) — expected, not a
+  fault; they render "insufficient"/"not forecast".
+- **Plausibility windows must match the value CONVENTION** (scope.yaml,
+  matchers are first-match-wins — specific matchers go before generic ones).
+  Absolute-scale readings (output ≈100 %, flatness ratio-%, jaw positions mm,
+  chamber currents pA, CT HU, MRI frequency Hz) need wide absolute windows;
+  delta/percent-change readings get tight symmetric ones. Delta windows on
+  absolute data silently reject EVERY reading — 402 series lost their whole
+  history this way before the 2026-12-04 repair (re-runnable pattern:
+  `spc_sync_series` then re-apply `_physical_range_ok` to stored points and
+  `recompute_series`; logs: `pdf/spc_plausibility_repair*.log`).
+- **Watermarks**: a series whose `new_instances_queryset` is empty but which
+  holds points (backfilled, then the instances were skipped/emptied by myQA
+  cleanup) stamps `last_watermark` from its newest held point on the next
+  visit; zero-point series stay unstamped so backdated catch-up entries are
+  never missed. Ingest is dedup-first: already-covered instances are never
+  rebuilt and never re-trigger PELT.
 - **QCPump cycles take ~25 min** vs the 15-min tick: a tick that exits
   after finding nothing (or partway, on the file lock) is normal; the next
   tick catches up via watermarks.
