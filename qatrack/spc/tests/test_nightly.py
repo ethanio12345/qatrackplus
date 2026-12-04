@@ -214,6 +214,8 @@ class TestRunNightly(VerificationBase):
         """A never-stamped series holding points but with NO qualifying
         instances (backfilled-then-cleanup) is invisible to the instance
         map — it must still be visited once for the stamp-from-points path."""
+        self.series.last_watermark = timezone.now()  # stamped: not due
+        self.series.save(update_fields=["last_watermark"])
         stuck = _make_series(name="nightlyinvisible", seed=77)
         t = timezone.make_aware(datetime.datetime(2026, 12, 1, 9))
         last = None
