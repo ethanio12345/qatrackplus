@@ -142,6 +142,8 @@ areas:
       # Absolute-scale metrics FIRST (matchers are first-match-wins); the
       # generic matcher below stays delta-style for the percent/delta metrics
       # it was written for.
+      - name_regex: "Lasers"
+        plausibility: {min: 0.0, max: 500.0} # per-room laser-geometry nominal (200/250/280 mm)
       - name_regex: "Output"
         # ~100 % on most units, but some legacy "Output" tests record meter
         # values (MU/readings, hundreds to thousands) — accept the union
