@@ -11,6 +11,11 @@
 set -uo pipefail
 
 REPO=/home/bchcphysics/Github/qatrackplus
+# Artifacts (SPC snapshots/nightly logs, report zips, QA PDFs) are produced by
+# the PRODUCTION checkout — qcluster and the detached manage.py runs resolve
+# default_out_dir() from /home/bchcphysics/web/qatrackplus/pdf. Mirroring the
+# dev repo's pdf/ mirrored an almost-empty folder.
+PROD_PDF=/home/bchcphysics/web/qatrackplus/pdf
 MIRROR="/mnt/oncology_d/Physics Data/4. Software/QATrackPlus/Reports"
 LOG="$REPO/pdf/mirror_artifacts.log"
 
@@ -19,6 +24,6 @@ mkdir -p "$MIRROR/pdf" "$MIRROR/logs" 2>/dev/null || {
   exit 0
 }
 
-rsync -a --update "$REPO/pdf/" "$MIRROR/pdf/" >> "$LOG" 2>&1
+rsync -a --update "$PROD_PDF/" "$MIRROR/pdf/" >> "$LOG" 2>&1
 rsync -a --update /home/bchcphysics/qcpump-runner/*.log "$MIRROR/logs/" >> "$LOG" 2>&1
 echo "$(date '+%F %T') mirrored $(ls "$MIRROR/pdf" | wc -l) pdf-files, $(ls "$MIRROR/logs" 2>/dev/null | wc -l) logs" >> "$LOG"
