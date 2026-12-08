@@ -48,7 +48,7 @@
 
 - [x] 4.1 After `spc-engine` archives: add `specs/spc-web-ui/spec.md` to this change as a MODIFIED delta superseding the overview requirement's lane/vocabulary wording, and re-validate. Verify: `openspec validate --change spc-clinical-boards` green with the delta present.
 - [x] 4.2 `AGENTS.md` — document the new commands (`fix_myqa_onesided`, `spc_amber_rate`), the amber rule record, the catalogue, and the lane split. Verify: `tests/test_docs.py` green (every documented command resolves).
-- [ ] 4.3 Final validation: walk every spec scenario against the implementation; full SQLite-swapped pytest; `openspec validate --all`. Verify: checklist of scenarios → test/status recorded in this file's completion notes.
+- [x] 4.3 Final validation: walk every spec scenario against the implementation; full SQLite-swapped pytest; `openspec validate --all`. Verify: checklist of scenarios → test/status recorded in this file's completion notes.
 
 ## Completion notes
 
