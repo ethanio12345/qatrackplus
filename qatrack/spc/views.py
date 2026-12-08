@@ -17,6 +17,7 @@ import datetime
 import io
 import re
 import statistics
+from collections import defaultdict
 
 import numpy as np
 from django.conf import settings
@@ -31,6 +32,7 @@ from django.db.models import (
     Exists,
     F,
     IntegerField,
+    Max,
     OuterRef,
     Q,
     Subquery,
@@ -590,6 +592,38 @@ def unit_board(request, pk):
 
 @login_required
 @xframe_options_sameorigin
+def mpc_board(request):
+    """MPC beam-check board skeleton (nav target for task 2.12; task 3.1
+    enriches it into the machine × energy board with threshold reference
+    lines). Lists only MPC-lane series, grouped by machine."""
+    if not user_can_view_charts(request.user):
+        return HttpResponseForbidden("SPC chart access required.")
+
+    rows = list(
+        models.SpcSeries.objects.filter(enabled=True, pk__in=lane_series_pks("mpc"))
+        .filter(scope.hidden_units_q())
+        .select_related("unit")
+        .annotate(
+            last_point=Max("points__work_completed"),
+            n_points=Count("points", filter=Q(points__filtered=False)),
+        )
+        .order_by("unit__name", "name")
+    )
+    by_machine = defaultdict(list)
+    for row in rows:
+        by_machine[row.unit.name].append(row)
+    machines = [
+        {"name": name, "series": series} for name, series in sorted(by_machine.items())
+    ]
+    return render(
+        request,
+        "spc/mpc.html",
+        {"machines": machines, "n_series": len(rows)},
+    )
+
+
+@login_required
+@xframe_options_sameorigin
 def lookup(request):
     """Series lookup (task 2.11): find any tracked series — including
     retired lists, hidden units and lanes outside the dashboard defaults —
@@ -599,8 +633,6 @@ def lookup(request):
     """
     if not user_can_view_charts(request.user):
         return HttpResponseForbidden("SPC chart access required.")
-
-    from django.db.models import Max
 
     unit = request.GET.get("unit") or ""
     name = (request.GET.get("name") or "").strip()

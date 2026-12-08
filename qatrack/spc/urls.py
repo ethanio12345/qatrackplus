@@ -13,6 +13,7 @@ app_name = "spc"
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+    path("mpc/", views.mpc_board, name="mpc-board"),
     path("overview/", views.class_table, name="overview"),
     path("class/<slug:slug>/", views.class_table, name="class-table"),
     path("unit/<int:pk>/", views.unit_board, name="unit-board"),

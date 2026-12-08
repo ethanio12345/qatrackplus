@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block head_title %}{% trans "SPC — MPC beam checks" %}{% endblock %}
+
+{% block body %}
+<div class="row">
+  <div class="col-md-12">
+    <div class="page-header">
+      <h1>{% trans "SPC — MPC beam checks" %}
+        <small>{{ n_series }} {% trans "series" %}</small></h1>
+    </div>
+
+    {% for machine in machines %}
+      <h3>{{ machine.name }}</h3>
+      <table class="table table-condensed table-hover" style="max-width: 900px;">
+        <thead>
+          <tr>
+            <th>{% trans "Series" %}</th>
+            <th>{% trans "Tier" %}</th>
+            <th>{% trans "Points" %}</th>
+            <th>{% trans "Last reading" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in machine.series %}
+            <tr>
+              <td><a href="{% url 'spc:series-chart' s.pk %}">{{ s.name }}</a></td>
+              <td>{{ s.tier }}</td>
+              <td>{{ s.n_points }}</td>
+              <td>{{ s.last_point|date:"Y-m-d"|default_if_none:"—" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% empty %}
+      <p class="text-muted">{% trans "No MPC series tracked." %}</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

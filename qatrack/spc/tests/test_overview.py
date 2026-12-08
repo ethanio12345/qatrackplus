@@ -212,6 +212,48 @@ class TestNavigation(OverviewBase):
         html = _render_nav("site_base.html", nobody)
         assert reverse("spc:dashboard") not in html
 
+    def test_clinical_and_mpc_entries_for_permitted_user(self):
+        """Both board entries render for chart-permitted users (2.12)."""
+        _tracked_series("navseries2", "CST15", n=12)
+        html = _render_nav("site_base.html", self.user)
+        assert reverse("spc:dashboard") in html
+        assert reverse("spc:mpc-board") in html
+        assert "SPC Clinical" in html
+        assert "SPC MPC" in html
+
+    def test_clinical_and_mpc_entries_hidden_without_permission(self):
+        nobody = _chart_user(name="nonav2", with_perm=False)
+        html = _render_nav("site_base.html", nobody)
+        assert reverse("spc:mpc-board") not in html
+        assert "SPC MPC" not in html
+
+    def test_mpc_board_only_lists_mpc_series(self):
+        """The MPC board lists MPC-lane series, not clinical ones (2.12)."""
+        from qatrack.spc.tests.test_lanes import _tracked_fixture
+
+        _tracked_fixture(
+            "Daily Constancy Check NAV", "kv_nav_dose_output", "NAV kV Dose Output"
+        )
+        _tracked_fixture(
+            "MPC: Beam Checks NAV",
+            "beamgroup_beamoutputchange_per_nav",
+            "NAV Beam Output Change",
+        )
+        from django.core import cache as dj_cache
+
+        dj_cache.cache.delete("spc_lane_series_pks:clinical")
+        dj_cache.cache.delete("spc_lane_series_pks:mpc")
+        try:
+            self.client.force_login(self.user)
+            response = self.client.get(reverse("spc:mpc-board"))
+            assert response.status_code == 200
+            html = response.content.decode()
+            assert "NAV Beam Output Change" in html
+            assert "NAV kV Dose Output" not in html
+        finally:
+            dj_cache.cache.delete("spc_lane_series_pks:clinical")
+            dj_cache.cache.delete("spc_lane_series_pks:mpc")
+
     def test_homepage_quick_link_gated(self):
         _tracked_series("homeseries", "LA414", n=12)
         permitted = _render_nav("homepage.html", self.user)
@@ -230,6 +272,7 @@ class TestNavigation(OverviewBase):
         set_script_prefix("/qatrack")
         try:
             assert url_reverse("spc:dashboard") == "/qatrack/spc/"
+            assert url_reverse("spc:mpc-board") == "/qatrack/spc/mpc/"
             assert url_reverse("spc:overview") == "/qatrack/spc/overview/"
             assert url_reverse("spc:series-chart", args=[1]) == "/qatrack/spc/series/1/"
         finally:

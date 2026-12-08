@@ -702,9 +702,15 @@
                           </a>
                         </li>
                         <li>
-                          <a href="{% url "spc:dashboard" %}" title="{% trans "SPC review" %}">
+                          <a href="{% url "spc:dashboard" %}" title="{% trans "Clinical SPC board" %}">
                             <i class="fa fa-area-chart fa-fw fa-lg"></i>
-                            {% trans "SPC" %}
+                            {% trans "SPC Clinical" %}
+                          </a>
+                        </li>
+                        <li>
+                          <a href="{% url "spc:mpc-board" %}" title="{% trans "MPC beam-check board" %}">
+                            <i class="fa fa-bar-chart fa-fw fa-lg"></i>
+                            {% trans "SPC MPC" %}
                           </a>
                         </li>
                       {% endif %}
