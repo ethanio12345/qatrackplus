@@ -51,6 +51,51 @@ def test_lanes_loaded_into_dashboard_config():
     assert lanes.get("monthly_linac") == "clinical"
 
 
+def test_amber_rule_record_served():
+    """The recorded dashboard.amber_rule (fresh D3 measurement) is served
+    with its measured rate and date."""
+    from qatrack.spc import scope
+
+    record = scope.amber_rule()
+    assert record["rule"] == "limits_cusum_x2"
+    assert record["consecutive"] == 2
+    assert record["measured_on"] == "2026-12-08"
+    assert record["measured_mean_pct"] == 0.69
+    assert record["measured_populated_worst_pct"] == 2.44
+
+
+def test_amber_rule_defaults_without_record(tmp_path):
+    """A scope config without the record serves the module default."""
+    from qatrack.spc import scope
+
+    yaml_file = tmp_path / "scope.yaml"
+    yaml_file.write_text("dashboard:\n  classes: {}\n")
+    record = scope.amber_rule(config=scope.load_dashboard_config(path=yaml_file))
+    assert record["rule"] == "limits_cusum_x2"
+    assert record["consecutive"] == 2
+
+
+def test_amber_rule_consecutive_from_rule_name(tmp_path):
+    """``limits_cusum_xN`` records derive ``consecutive`` from the name."""
+    from qatrack.spc import scope
+
+    yaml_file = tmp_path / "scope.yaml"
+    yaml_file.write_text("dashboard:\n  amber_rule:\n    rule: limits_cusum_x3\n")
+    record = scope.amber_rule(config=scope.load_dashboard_config(path=yaml_file))
+    assert record["rule"] == "limits_cusum_x3"
+    assert record["consecutive"] == 3
+
+
+def test_amber_rule_any_signal(tmp_path):
+    from qatrack.spc import scope
+
+    yaml_file = tmp_path / "scope.yaml"
+    yaml_file.write_text("dashboard:\n  amber_rule:\n    rule: any_signal\n")
+    record = scope.amber_rule(config=scope.load_dashboard_config(path=yaml_file))
+    assert record["rule"] == "any_signal"
+    assert record["consecutive"] == 1
+
+
 # --------------------------------------------------------------- view tests
 
 from django.contrib.auth.models import Permission, User  # noqa: E402

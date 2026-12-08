@@ -118,6 +118,7 @@ class DashboardConfig:
     tiers: dict  # slug -> [fnmatch patterns] ("primary", "geometric"; rest → secondary)
     matrix: dict  # class slug -> [{label, patterns}] sentinel columns
     lanes: dict  # scope area name -> "clinical" | "mpc" (unknown → clinical)
+    amber_rule: dict  # the recorded daily statistical amber rule (task 2.4)
 
 
 def _fnmatch_to_regex(pattern):
@@ -172,6 +173,7 @@ def load_dashboard_config(path=None):
         tiers=dict(dash.get("tiers", {}) or {}),
         matrix=dict(dash.get("matrix", {}) or {}),
         lanes=dict(dash.get("lanes", {}) or {}),
+        amber_rule=dict(dash.get("amber_rule", {}) or {}),
     )
 
 
@@ -184,6 +186,46 @@ def areas_for_lane(lane):
     """Scope area names belonging to ``lane`` (unknown areas count as clinical)."""
     _, areas = load_scope()
     return [a.name for a in areas if lane_for_area(a.name) == lane]
+
+
+#: the amber-rule record written under ``dashboard.amber_rule`` (task 2.4).
+#: ``rule`` values: any_signal | limits_cusum_x1 | z2 | limits_cusum_x2 | x3
+DEFAULT_AMBER_RULE = {
+    "rule": "limits_cusum_x2",
+    "consecutive": 2,
+    "budget_mean_pct": 5.0,
+    "budget_worst_day_pct": 10.0,
+}
+
+
+def amber_rule(config=None):
+    """The recorded daily statistical amber rule, with its evidence.
+
+    Merges the module default (the measured ``limits_cusum_x2`` choice,
+    design D3) with whatever is recorded under ``dashboard.amber_rule`` —
+    the loader never fails when the record is absent. ``consecutive`` falls
+    back to the N in a ``limits_cusum_xN`` rule name. ``config`` defaults
+    to the cached real scope config (tests pass an explicit one).
+    """
+    record = dict(DEFAULT_AMBER_RULE)
+    if config is None:
+        config = load_dashboard_config()
+    override = dict(config.amber_rule or {})
+    explicit_consecutive = override.get("consecutive")
+    if override.get("rule") and override["rule"] != record["rule"]:
+        override.pop("consecutive", None)  # don't inherit the default rule's N
+    record.update(override)
+    rule = str(record.get("rule", "limits_cusum_x2"))
+    if rule in ("any_signal", "z2"):
+        record["consecutive"] = 1
+        return record
+    if rule.startswith("limits_cusum_x") and explicit_consecutive is None:
+        try:
+            explicit_consecutive = int(rule.rsplit("x", 1)[1])
+        except (ValueError, IndexError):
+            explicit_consecutive = 1
+    record["consecutive"] = int(explicit_consecutive or 1)
+    return record
 
 
 def dashboard_class_for(unit_type_name):
