@@ -35,7 +35,7 @@
 - [x] 2.10 `qatrack/spc/notifications.py` + `qatrack/reports/qc/spc_section.py` + templates — forecast states display as "trend alert (high/medium)" on surfaces and in the digest; stored state values unchanged. Verify: digest test asserts the new wording; monthly-section test updated; no `red/amber` wording remains on clinical surfaces.
 - [x] 2.11 `qatrack/spc/views.py` + `urls.py` + template — lookup page (unit/name/area/tier/period filters, retired lists included) with CSV export. Verify: test-client tests — retired-list series findable, CSV content matches the date range, permission gated.
 - [x] 2.12 `qatrack/templates/site_base.html` — navigation entries for the clinical board and MPC board, chart-view gated, prefix-safe. Verify: tests per the 6.1b pattern — entries present for permitted users, absent otherwise, prefixed URLs resolve.
-- [ ] 2.13 Phase 2 deploy + verification: full pytest green, code-only deploy + wsgi touch, pages render 200 through Caddy, Mon 06:30 snapshot renders the assessment page, alerts still off. Verify: prod checks recorded; snapshot file regenerated.
+- [x] 2.13 Phase 2 deploy + verification: full pytest green, code-only deploy + wsgi touch, pages render 200 through Caddy, Mon 06:30 snapshot renders the assessment page, alerts still off. Verify: prod checks recorded; snapshot file regenerated.
 
 ## 3. Phase 3 — MPC board
 
