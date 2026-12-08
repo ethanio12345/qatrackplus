@@ -65,9 +65,40 @@ class TestSetupSpcSchedules(TestCase):
         assert Schedule.objects.filter(name__startswith="spc_").count() == 0
 
 
+def _clinical_red(name, unit_name):
+    """A monthly series whose latest imported verdict is action — the
+    review page/snapshot red/amber table lists clinical states (2.9)."""
+    from qatrack.qa import models as qa_models
+    from qatrack.qa.tests import utils as qa_utils
+
+    series, _seg, _pt = _unit_series(name, unit_name, tier="monthly")
+    user, _ = User.objects.get_or_create(
+        username="snapshot_tests", defaults={"is_staff": True}
+    )
+    uti = qa_models.UnitTestInfo.objects.create(unit=series.unit, test=series.test)
+    tli = qa_utils.create_test_list_instance(work_completed=timezone.now())
+    ti = qa_utils.create_test_instance(
+        tli,
+        unit_test_info=uti,
+        value=1.0,
+        work_completed=timezone.now(),
+        status=qa_utils.create_status(),
+    )
+    ti.pass_fail = "action"
+    ti.save(calculate_pass_fail=False)
+    models.SpcPoint.objects.create(
+        series=series,
+        test_instance=ti,
+        work_completed=timezone.now(),
+        value_raw=1.0,
+        value_clean=1.0,
+    )
+    return series
+
+
 class TestReviewSnapshotCommand(TestCase):
     def test_snapshot_renders_review_context_to_pdf(self):
-        series, _seg, _pt = _unit_series("snapser", "LA524")
+        series = _clinical_red("snapser", "LA524")
         models.SpcForecast.objects.create(
             series=series, as_of=_now(), state=models.SpcForecast.STATE_RED
         )
@@ -77,6 +108,7 @@ class TestReviewSnapshotCommand(TestCase):
             content = open(path).read()
             assert "snapser" in content
             assert "LA524" in content
+            assert "Data coverage:" in content  # the 2.9 coverage summary row
 
     def test_command_uses_default_out_dir(self):
         _series, _seg, _pt = _unit_series("snapcmd", "LA224")
@@ -153,6 +185,34 @@ class TestDryEndToEnd(TestCase):
         # 5.4 state machine writes when crossings breach the red threshold)
         models.SpcForecast.objects.create(
             series=series, as_of=_now(), state=models.SpcForecast.STATE_RED
+        )
+        # ...plus the clinical red the review table now lists (2.9): monthly
+        # tier + a latest point sourced from an action-verdict instance
+        from qatrack.qa import models as qa_models
+        from qatrack.qa.tests import utils as qa_utils
+
+        series.tier = "monthly"
+        series.save(update_fields=["tier", "modified"])
+        user, _ = User.objects.get_or_create(
+            username="e2e_tests", defaults={"is_staff": True}
+        )
+        uti = qa_models.UnitTestInfo.objects.create(unit=series.unit, test=series.test)
+        tli = qa_utils.create_test_list_instance(work_completed=timezone.now())
+        ti = qa_utils.create_test_instance(
+            tli,
+            unit_test_info=uti,
+            value=1.0,
+            work_completed=timezone.now(),
+            status=qa_utils.create_status(),
+        )
+        ti.pass_fail = "action"
+        ti.save(calculate_pass_fail=False)
+        models.SpcPoint.objects.create(
+            series=series,
+            test_instance=ti,
+            work_completed=timezone.now(),
+            value_raw=1.0,
+            value_clean=1.0,
         )
 
         # 1. review page shows it
