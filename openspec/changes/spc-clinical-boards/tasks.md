@@ -41,7 +41,7 @@
 
 - [x] 3.1 `qatrack/spc/views.py` + `templates/spc/mpc.html` + `urls.py` — MPC beam-check board at `/spc/mpc/` grouped by machine and energy with machine-threshold reference lines labelled as such. Verify: test-client tests — only MPC-area series listed, threshold label present, clinical vocabulary absent.
 - [x] 3.2 Leaf bank view — aggregation service + `templates/spc/leaf_bank.html` heat map (bank × leaf per machine/energy, axes from the series transform grouping and source series) with drill-down to the leaf series chart. Verify: aggregation unit tests (a standout leaf is rankable), test-client heat map + drill-down tests, and a performance test (bank view renders in ≤ 1 s with 360 seeded leaf series; measured 39 ms for the on-the-fly latest-point query).
-- [ ] 3.3 Playwright browser pass on the throwaway stack (AGENTS.md pattern): clinical dashboard, catalogue, representative-output panel, assessment, MPC board, leaf bank. Verify: screenshots + assertions saved under `pdf/`; scratch settings removed afterwards.
+- [x] 3.3 Playwright browser pass on the throwaway stack (AGENTS.md pattern): clinical dashboard, catalogue, representative-output panel, assessment, MPC board, leaf bank. Verify: screenshots + assertions saved under `pdf/`; scratch settings removed afterwards.
 - [ ] 3.4 Phase 3 deploy + verification: full pytest green, code-only deploy, MPC board renders 200 through Caddy. Verify: prod check recorded.
 
 ## 4. Bookkeeping
