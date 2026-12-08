@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from qatrack.qa import models as qa_models
 from qatrack.qa.tests import utils as qa_utils
 from qatrack.spc import models
 from qatrack.spc.services import fleet
@@ -71,18 +72,55 @@ class ReviewBase(TestCase):
 
 class TestWeeklyReview(ReviewBase):
     def test_red_amber_table_and_deep_link(self):
-        series, _seg, _pt = _unit_series("raser", "LA524")
+        """The review red/amber list is the CLINICAL state (task 2.9): a
+        monthly series' latest imported action verdict makes it red with
+        the myQA source label and warning-range duration; the stored
+        forecast row shows only as the trend glyph."""
+        series, _seg, _pt = _unit_series("raser", "LA524", tier="monthly")
         models.SpcForecast.objects.create(
             series=series,
             as_of=timezone.now(),
             state=models.SpcForecast.STATE_RED,
+        )
+        # a clinical red: latest point sourced from an action-verdict instance
+        user, _ = User.objects.get_or_create(
+            username="review_tests", defaults={"is_staff": True}
+        )
+        uti = qa_models.UnitTestInfo.objects.create(unit=series.unit, test=series.test)
+        tli = qa_utils.create_test_list_instance(work_completed=timezone.now())
+        ti = qa_utils.create_test_instance(
+            tli,
+            unit_test_info=uti,
+            value=1.0,
+            work_completed=timezone.now(),
+            status=qa_utils.create_status(),
+        )
+        ti.pass_fail = "action"
+        ti.save(calculate_pass_fail=False)
+        models.SpcPoint.objects.create(
+            series=series,
+            test_instance=ti,
+            segment=(
+                _seg
+                if False
+                else models.SpcSegment.objects.filter(series=series).first()
+            ),
+            work_completed=timezone.now(),
+            value_raw=1.0,
+            value_clean=1.0,
         )
         response = self.client.get(reverse("spc:review"))
         assert response.status_code == 200
         content = response.content.decode()
         assert "LA524" in content and "raser" in content
         assert "red" in content
+        assert "myQA" in content  # source label on the clinical row
+        assert "1 session" in content  # warning-range duration column
+        assert "Data coverage:" in content  # coverage summary row
         assert reverse("spc:series-chart", args=[series.pk]) in content
+        # no sign-off control anywhere on the page
+        assert "sign-off" not in content.lower()
+        assert 'name="signoff"' not in content
 
     def test_candidates_ranked_with_confirm_links(self):
         series, _seg, _pt = _unit_series("candser", "OBK15")

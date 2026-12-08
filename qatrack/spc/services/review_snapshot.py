@@ -10,15 +10,127 @@ import logging
 import os
 from collections import namedtuple
 
+from django.core.cache import cache
 from django.db.models import Count, Max, Q
 from django.utils import timezone
 
 from qatrack.spc import models, scope
 from qatrack.spc.services import inference as inference_service
+from qatrack.spc.services.clinical import (
+    STATE_AMBER,
+    STATE_RED,
+    clinical_statuses,
+)
+from qatrack.spc.services.lanes import lane_series_pks
 
 logger = logging.getLogger("qatrack")
 
 Bucket = namedtuple("Bucket", ["label", "contexts", "cutoff"])
+
+#: cache key/TTL for the clinical-lane data-coverage summary (task 2.9) —
+#: the registry-wide aggregates are cheap but not free; one build/hour
+COVERAGE_CACHE_KEY = "spc_review_coverage"
+COVERAGE_CACHE_TTL = 60 * 60
+
+
+def lane_coverage_summary(lane="clinical"):
+    """Clinical-lane data-coverage summary (task 2.9, D12 aggregates).
+
+    ``{"series", "gapped", "missing"}``: enabled raw series in the lane,
+    how many hold at least one unanalysed reading, and how many readings
+    are unanalysed — from the same registry-wide COUNT pair the nightly
+    catch-up trigger uses (never a per-series anti-join). Cached one hour.
+    """
+    cached = cache.get(COVERAGE_CACHE_KEY)
+    if cached is not None:
+        return cached
+    from qatrack.qa import models as qa_models
+
+    lane_pks = set(lane_series_pks(lane))
+    summary = {
+        "lane": lane,
+        "series": len(lane_pks),
+        "gapped": 0,
+        "missing": 0,
+    }
+    if lane_pks:
+        instance_counts = {
+            (r["unit_test_info__unit_id"], r["unit_test_info__test_id"]): r["n"]
+            for r in (
+                qa_models.TestInstance.objects.filter(
+                    value__isnull=False,
+                    skipped=False,
+                    unit_test_info__isnull=False,
+                    test_list_instance__isnull=False,
+                )
+                .values("unit_test_info__unit_id", "unit_test_info__test_id")
+                .annotate(n=Count("id"))
+            )
+        }
+        point_counts = {}
+        for r in (
+            models.SpcPoint.objects.filter(
+                series_id__in=lane_pks, series__test__isnull=False
+            )
+            .values("series__unit_id", "series__test_id")
+            .annotate(n=Count("id"))
+        ):
+            point_counts[(r["series__unit_id"], r["series__test_id"])] = r["n"]
+        gapped_pairs = {
+            key
+            for key, n in instance_counts.items()
+            if key in point_counts and n > point_counts[key]
+        }
+        summary["gapped"] = len(gapped_pairs)
+        summary["missing"] = sum(
+            instance_counts[key] - point_counts[key] for key in gapped_pairs
+        )
+    cache.set(COVERAGE_CACHE_KEY, summary, COVERAGE_CACHE_TTL)
+    return summary
+
+
+def _clinical_flag_rows(class_q_unit):
+    """Clinical red/amber rows for the weekly review (task 2.9).
+
+    Clinical lane only, class-scoped; each row carries state, source,
+    warning-range duration, trend glyph state (latest forecast row),
+    as-of date, trailing-90-day flag count and the stale marker.
+    """
+    from django.db.models import OuterRef, Subquery
+
+    series_qs = (
+        models.SpcSeries.objects.filter(
+            enabled=True, pk__in=lane_series_pks("clinical")
+        )
+        .filter(scope.hidden_units_q())
+        .filter(class_q_unit)
+        .select_related("unit")
+    )
+    latest_fc = models.SpcForecast.objects.filter(series=OuterRef("pk")).order_by(
+        "-as_of"
+    )
+    rows = list(series_qs.annotate(trend_state=Subquery(latest_fc.values("state")[:1])))
+    statuses = clinical_statuses(rows)
+    out = []
+    for row in rows:
+        st = statuses.get(row.pk)
+        if st is None or st.state not in (STATE_RED, STATE_AMBER):
+            continue
+        out.append(
+            {
+                "series": row,
+                "state": st.state,
+                "source": st.source,
+                "duration": st.duration_sessions,
+                "as_of": st.as_of,
+                "flags": st.flags_90d,
+                "stale": st.stale,
+                "trend": row.trend_state,
+            }
+        )
+    rank = {STATE_RED: 0, STATE_AMBER: 1}
+    out.sort(key=lambda r: (rank.get(r["state"], 9), r["series"].unit.name))
+    return out
 
 
 def review_context(class_unit_types=None):
@@ -121,6 +233,8 @@ def review_context(class_unit_types=None):
         "noise_changed": noise_changed,
         "filtered_summary": filtered_summary,
         "heatmap": heatmap,
+        "clinical_flags": _clinical_flag_rows(class_q_unit),
+        "coverage": lane_coverage_summary("clinical"),
     }
 
 

@@ -20,24 +20,51 @@
       </ul>
     {% endif %}
 
-    <h2>{% trans "Red / amber series" %}</h2>
-    {% if red_amber %}
+    <h2>{% trans "Clinical red / amber" %}
+      <small class="text-muted">{% trans "MPPG 8.b vocabulary — red = beyond the myQA action limit, amber = warning range; trend is a separate glyph" %}</small></h2>
+    {% if clinical_flags %}
       <table class="table table-condensed table-hover">
-        <thead><tr><th>{% trans "Unit" %}</th><th>{% trans "Series" %}</th><th>{% trans "State" %}</th><th>{% trans "As of" %}</th><th></th></tr></thead>
+        <thead><tr>
+          <th>{% trans "Unit" %}</th><th>{% trans "Series" %}</th><th>{% trans "Clinical" %}</th><th>{% trans "Source" %}</th>
+          <th>{% trans "In range" %}</th><th>{% trans "Trend" %}</th><th>{% trans "As of" %}</th><th>{% trans "Flags 90d" %}</th><th></th>
+        </tr></thead>
         <tbody>
-          {% for row in red_amber %}
+          {% for row in clinical_flags %}
             <tr>
               <td>{{ row.series.unit.name }}</td>
               <td><a href="{% url 'spc:series-chart' row.series.pk %}">{{ row.series.name }}</a></td>
               <td><span class="label {% if row.state == 'red' %}label-danger{% else %}label-warning{% endif %}">{{ row.state }}</span></td>
-              <td>{{ row.as_of|date:"Y-m-d H:i" }}</td>
+              <td>
+                {% if row.source == "myQA" %}myQA{% elif row.source == "statistical" %}{% trans "statistical" %}{% else %}—{% endif %}
+              </td>
+              <td>{% if row.duration %}{{ row.duration }} {% trans "sessions" %}{% else %}—{% endif %}</td>
+              <td>
+                {% if row.trend == "red" %}<span title="{% trans "forecast crosses an action level soon" %}">▲</span>
+                {% elif row.trend == "amber" %}<span title="{% trans "forecast trends towards a limit" %}">△</span>
+                {% else %}<span class="text-muted" title="{% trans "not forecast" %}">○</span>{% endif %}
+              </td>
+              <td>
+                {{ row.as_of|date:"Y-m-d"|default_if_none:"—" }}
+                {% if row.stale %}<span class="label label-default" title="{% trans "no reading within the expected cadence" %}">{% trans "stale" %}</span>{% endif %}
+              </td>
+              <td>{{ row.flags }}</td>
               <td><a class="btn btn-xs btn-default" href="{% url 'spc:series-chart' row.series.pk %}">{% trans "chart" %}</a></td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     {% else %}
-      <p class="text-muted">{% trans "No red or amber series." %}</p>
+      <p class="text-muted">{% trans "No clinical red or amber series." %}</p>
+    {% endif %}
+
+    {% if coverage %}
+      <p class="text-muted" id="coverage-summary">
+        {% trans "Data coverage:" %}
+        {{ coverage.gapped }} {% trans "gapped series" %} ·
+        {{ coverage.missing }} {% trans "unanalysed readings" %}
+        {% trans "in the clinical lane ({{ coverage.series }} series tracked)" %}.
+        {% trans "Gaps close automatically on the next ingest tick; see spc_coverage for the per-area report." %}
+      </p>
     {% endif %}
 
     <h2>{% trans "Unexplained steps" %}</h2>
