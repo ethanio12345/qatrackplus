@@ -18,10 +18,14 @@ sigma and clean point count, the provisional/re-estimated/full baseline mode, th
 per-point signal outcome (ok, warn, action, or insufficient), any noise-changed flag, the
 count of filtered values, and the most recent event affecting the series. The page SHALL
 support filtering by unit, cadence tier and signal status, SHALL link each series to its
-chart view, and SHALL indicate the series' forecast state (ok, amber, red, insufficient
-or not forecast). Series whose segment has fewer points than its tier floor SHALL be
-shown as insufficient rather than given a centre or sigma. Access SHALL be restricted to users with
-chart-view permission.
+chart view, and SHALL indicate the series' forecast state. Stored forecast state values
+SHALL remain ok / amber / red / insufficient / not forecast; on assembled clinical
+surfaces the states SHALL be presented with the trend-alert vocabulary ("trend alert
+(high)", "trend alert (medium)") rather than the raw colour words, and clinical surfaces
+SHALL present only clinical-lane series (the MPC areas are served by the MPC beam-check
+board). Series whose segment has fewer points than its tier floor SHALL be shown as
+insufficient rather than given a centre or sigma. Access SHALL be restricted to users
+with chart-view permission.
 
 #### Scenario: Physicist sees machine state at a glance
 
@@ -38,13 +42,18 @@ chart-view permission.
 - **WHEN** a user without chart-view permission opens the overview URL
 - **THEN** access is denied
 
+#### Scenario: Lanes never mix on a surface
+
+- **WHEN** the clinical dashboard renders its class tables and machine matrix
+- **THEN** MPC-area series are absent (they appear on the MPC beam-check board), and the reverse holds on the MPC board
+
 ### Requirement: Navigation integration
 
-The series overview and (once implemented) the weekly review SHALL be reachable from the
-application's main navigation for authorised users: a SPC entry in the trends-and-analysis
-menu, and a quick-link on the application home page. Menu entries SHALL follow the same
-permission gating as the pages they open, and links SHALL resolve correctly under the
-deployment's URL prefix.
+The clinical board, the MPC beam-check board, the series overview and the weekly review
+SHALL be reachable from the application's main navigation for authorised users: SPC
+entries in the trends-and-analysis menu, and a quick-link on the application home page.
+Menu entries SHALL follow the same permission gating as the pages they open, and links
+SHALL resolve correctly under the deployment's URL prefix.
 
 #### Scenario: Authorised user finds the overview in the menu
 
@@ -60,3 +69,8 @@ deployment's URL prefix.
 
 - **WHEN** the application is served under its deployment URL prefix
 - **THEN** navigation and overview links resolve to the correct prefixed URLs
+
+#### Scenario: Both boards are named in the navigation
+
+- **WHEN** a user with chart-view permission views the main navigation
+- **THEN** entries for the clinical board and the MPC beam-check board are present alongside the series overview
