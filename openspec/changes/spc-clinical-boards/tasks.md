@@ -46,6 +46,46 @@
 
 ## 4. Bookkeeping
 
-- [ ] 4.1 After `spc-engine` archives: add `specs/spc-web-ui/spec.md` to this change as a MODIFIED delta superseding the overview requirement's lane/vocabulary wording, and re-validate. Verify: `openspec validate --change spc-clinical-boards` green with the delta present.
+- [x] 4.1 After `spc-engine` archives: add `specs/spc-web-ui/spec.md` to this change as a MODIFIED delta superseding the overview requirement's lane/vocabulary wording, and re-validate. Verify: `openspec validate --change spc-clinical-boards` green with the delta present.
 - [x] 4.2 `AGENTS.md` — document the new commands (`fix_myqa_onesided`, `spc_amber_rate`), the amber rule record, the catalogue, and the lane split. Verify: `tests/test_docs.py` green (every documented command resolves).
 - [ ] 4.3 Final validation: walk every spec scenario against the implementation; full SQLite-swapped pytest; `openspec validate --all`. Verify: checklist of scenarios → test/status recorded in this file's completion notes.
+
+## Completion notes
+
+### 4.3 scenario → test checklist (final validation, 2026-12-09)
+
+**spc-clinical-board** (26 scenarios — `specs/spc-clinical-board/spec.md`)
+
+| Scenario group | Tests | Status |
+|---|---|---|
+| Lane separation (MPC absent from clinical, clinical absent from MPC, reversible without data changes) | `spc/tests/test_lanes.py` (loader + queryset separation), `test_dashboard.py` | PASS |
+| Monthly breach red from myQA verdict; daily statistical amber labelled; trend never clinical colour; degenerate band not-applicable; old flag demoted; as-of visible; durations counted (amber + cadence) | `spc/tests/test_clinical.py` (rule unit tests), `test_dashboard.py` + `test_clinical_views.py` (render), `test_schedules.py` (e2e) | PASS |
+| Representative panel (typical day, unusual day, common-mode disagreement, stale instrument) | `spc/tests/test_representative.py`, `test_unit_board.py` | PASS |
+| Amber budget (over-budget candidate rejected; chosen rule recorded with evidence) | `spc/tests/test_amber_rate.py`; recorded rule `limits_cusum_x2` in `scope.yaml` `dashboard.amber_rule`; post-backfill measurement `pdf/spc_amber_rate_post_backfill.log` | PASS |
+| Catalogue (one-sided band visible, peer mismatch flagged, guideline reference shown) | `spc/tests/test_catalog.py` | PASS |
+| Weekly assessment (reviewer assesses without sign-off, coverage gap visible, non-reviewer denied) | `spc/tests/test_review.py`, `test_schedules.py` | PASS |
+| Lookup (retired list findable, CSV export carries readings) | `spc/tests/test_lookup.py` | PASS |
+| Both lanes reachable and gated | `spc/tests/test_overview.py` (`TestNavigation`), `test_lanes.py` | PASS |
+
+**spc-mpc-board** (6 scenarios — `specs/spc-mpc-board/spec.md`)
+
+| Scenario | Tests | Status |
+|---|---|---|
+| Machine threshold labelled, not clinical | `test_overview.py` (word-boundary vocabulary guard + `machine_thresholds=1`), prod check `pdf/spc_phase3_deploy_checks.log` | PASS |
+| Full engine capability reachable | `test_overview.py` (machine × energy board, engine states) | PASS |
+| A problem leaf is findable | `test_leaf_bank.py` (`test_standout_leaf_ranked_first`, rank titles) | PASS |
+| Leaf series never render as a flat list | `test_overview.py` (exclusions) + `test_leaf_bank.py` (bank view owns them) | PASS |
+| Forecast state displays as trend alert | `test_notifications.py`, `test_forecast_states.py` | PASS |
+| Digest wording matches the surfaces | `test_notifications.py` | PASS |
+
+**spc-ingest-catchup** (5 scenarios) → `spc/tests/test_catchup.py`, `test_ingest.py`, `test_coverage` paths in `test_catchup.py` — PASS.
+
+**myqa-dosimetry-tolerances** (11 scenarios) → `qa/tests/test_myqa_one_sided.py` (band shapes, warning mapping, dry-run/apply/no-op) — PASS (prod backfill 552 verdicts, `myqa_validate` 0 diffs).
+
+**myqa-validation-diff** (3 scenarios) → `qa/tests/test_validate.py` — PASS.
+
+**Final gates**
+- Full SQLite-swapped pytest: 1740 passed, 4 skipped (`-m "not selenium"`) — final run includes the MPC board, leaf bank (incl. the ≤ 1 s / 360-leaf perf guard), all cache tests, docs tests.
+- `openspec validate --all`: `change/spc-clinical-boards` ✓ (all five delta specs clean). Two unrelated main specs (`descriptive-test-names`, `myqa-sync`) carry pre-existing validation warnings from earlier changes — not touched by this change.
+- Playwright browser pass on the throwaway stack: 27/27 checks (`pdf/spc_browser_*.png`).
+- Phase 3 deployed to prod at `ed8b3737`; prod page checks + cache timings + vocabulary guards in `pdf/spc_phase3_deploy_checks.log`.
