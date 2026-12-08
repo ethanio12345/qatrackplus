@@ -367,15 +367,30 @@ def _machine_board(series_rows, statuses):
     return board
 
 
+#: the dashboard's assembled context (cards + boards + matrices) cached in
+#: the shared cache — the clinical derivations cost ~40 s over the 7k-series
+#: clinical lane, far beyond an interactive landing page (task 2.13
+#: measurement). The entry carries the enabled-series count so a registry
+#: sync invalidates it mid-TTL; ``?fresh=1`` forces a rebuild.
+DASHBOARD_CACHE_KEY = "spc_dashboard_context"
+DASHBOARD_CACHE_TTL = 60 * 10
+
+
 @login_required
 @xframe_options_sameorigin
 def dashboard(request):
     """SPC landing page: one card per equipment class — treatment /
     simulation / dosimetry — with the numbers that matter, plus a
     machine × sentinel matrix per class (modality-split where configured)
-    that surfaces the drift indicators first."""
+    that surfaces the drift indicators first. The assembled context is
+    cached for 10 minutes (``?fresh=1`` forces a rebuild)."""
     if not user_can_view_charts(request.user):
         return HttpResponseForbidden("SPC chart access required.")
+
+    total = models.SpcSeries.objects.filter(enabled=True).count()
+    cached = None if request.GET.get("fresh") else cache.get(DASHBOARD_CACHE_KEY)
+    if cached is not None and cached[0] == total:
+        return render(request, "spc/dashboard.html", cached[1])
 
     classes = load_dashboard_config().classes
     cards = []
@@ -430,11 +445,9 @@ def dashboard(request):
         groups = _matrix_data(cls.slug, lane="clinical")
         if groups:
             matrices.append({"slug": cls.slug, "label": cls.label, "groups": groups})
-    return render(
-        request,
-        "spc/dashboard.html",
-        {"cards": cards, "matrices": matrices, "boards": boards},
-    )
+    context = {"cards": cards, "matrices": matrices, "boards": boards}
+    cache.set(DASHBOARD_CACHE_KEY, (total, context), DASHBOARD_CACHE_TTL)
+    return render(request, "spc/dashboard.html", context)
 
 
 @login_required

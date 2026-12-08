@@ -218,10 +218,14 @@ class TestDashboardClinicalBoard(TestCase):
 
     def setUp(self):
         cache.delete("spc_lane_series_pks:clinical")
+        cache.delete("spc_lane_series_pks:mpc")
+        cache.delete("spc_dashboard_context")
         self.client.force_login(self.user)
 
     def tearDown(self):
         cache.delete("spc_lane_series_pks:clinical")
+        cache.delete("spc_lane_series_pks:mpc")
+        cache.delete("spc_dashboard_context")
 
     def test_board_row_and_card_counts(self):
         response = self.client.get(reverse("spc:dashboard"))

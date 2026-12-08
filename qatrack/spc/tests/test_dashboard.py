@@ -159,8 +159,16 @@ class TestMetricTier(TestCase):
             assert scope.metric_tier(family) == "secondary", family
 
 
+def _clear_dashboard_cache():
+    """Dashboard context is TTL-cached (task 2.13): tests start cold."""
+    from django.core.cache import cache
+
+    cache.delete("spc_dashboard_context")
+
+
 class TestHiddenUnits(TestCase):
     def setUp(self):
+        _clear_dashboard_cache()
         self.user = _viewer()
         self.client.force_login(self.user)
 
@@ -188,8 +196,32 @@ def _series_ok(unit_name, family):
 
 class TestLandingDashboard(TestCase):
     def setUp(self):
+        _clear_dashboard_cache()
         self.user = _viewer()
         self.client.force_login(self.user)
+
+    def test_dashboard_cache_hit_and_fresh_bypass(self):
+        """The assembled context is served from the shared cache (10 min
+        TTL, count-validated); ?fresh=1 forces a rebuild (task 2.13)."""
+        la = _typed_unit("LAC: H200100", "TrueBeam")
+        _series(la, "cacheser", family="6mv_dose_output")
+        first = self.client.get(reverse("spc:dashboard"))
+        assert first.status_code == 200
+        assert "LAC: H200100" in first.content.decode()  # board machine row
+        # poison the cache with a marker context — served verbatim
+        from django.core.cache import cache
+
+        from qatrack.spc import models
+
+        total = models.SpcSeries.objects.filter(enabled=True).count()
+        marker = {"cards": [], "matrices": [], "boards": []}
+        cache.set("spc_dashboard_context", (total, marker), 600)
+        served = self.client.get(reverse("spc:dashboard"))
+        assert "LAC: H200100" not in served.content.decode()
+        forced = self.client.get(reverse("spc:dashboard") + "?fresh=1")
+        assert "LAC: H200100" in forced.content.decode()  # forced rebuild
+        again = self.client.get(reverse("spc:dashboard"))
+        assert "LAC: H200100" in again.content.decode()  # re-cached
 
     def test_cards_and_matrix(self):
         la317 = _typed_unit("LA317: 2972", "TrueBeam")
@@ -378,6 +410,7 @@ class TestClassTable(TestCase):
 
 class TestReviewTabs(TestCase):
     def setUp(self):
+        _clear_dashboard_cache()
         from django.contrib.auth.models import Group
 
         self.user = User.objects.create_user(username="tabphys", password="pw")

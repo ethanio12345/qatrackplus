@@ -158,11 +158,13 @@ class TestLaneSeparationViews(TestCase):
     def setUp(self):
         cache.delete("spc_lane_series_pks:clinical")
         cache.delete("spc_lane_series_pks:mpc")
+        cache.delete("spc_dashboard_context")
         self.client.force_login(self.user)
 
     def tearDown(self):
         cache.delete("spc_lane_series_pks:clinical")
         cache.delete("spc_lane_series_pks:mpc")
+        cache.delete("spc_dashboard_context")
 
     def test_dashboard_excludes_mpc_series(self):
         """The dashboard matrix lists machines via their series: the MPC
