@@ -91,6 +91,7 @@ Everything is driven by what's in the myQA database (SQL Server, accessed via `p
 | `setup_myqa_setup_schedule` | Register a weekly django-q Schedule that runs `setup_myqa_tests` (Sunday 02:00 local time, cron `0 2 * * 0`) so new unit↔TaskName combos are picked up automatically. Idempotent. |
 | `skip_inapplicable_myqa_tests` | Flag junk TestInstances: beam energies a unit doesn't have (per `unit_energy_caps`) and/or `--constant-readings` placeholder series (constant review-blocking readings in unreviewed sessions, per (unit,test,list); count-type metrics excluded), then re-run auto-approval. Also deactivates UTIs (`--deactivate-utis`), UTCs (`--deactivate-utcs --units 4,5`, or `--deactivate-list-utcs "<list>"` for retired lists), and force-closes leftover unreviewed sessions on decommissioned units (`--force-close-unreviewed --units 4,5`). `--no-scan` runs ancillary actions only. Dry-run by default; `--apply`. Idempotent. |
 | `flag_unperformed_utis` | Report active UTIs a unit has never performed but peers have (mis-assignment assessment). CSV report; `--deactivate` for reviewed batches. Idempotent. |
+| `fix_myqa_onesided` | Re-evaluate historical instances of one-sided myQA conditions from their own source executions (multi-step sessions via TaskName-level multi flags; value-less instances reprocessed for their band/reference only). Dry-run by default; `--apply` saves via `ti.save(update_fields=..., calculate_pass_fail=False)` and never touches UTIs (the next 03:37 import refreshes those). Log to `pdf/`. |
 | `setup_mpc_tests` | Create MPC test lists/tests/UTIs/UTCs from the machine TDS shares (or a converter-built tree via per-machine `root_override`). Slugs mirror qcpump's convention exactly; tolerances from each machine's Results.csv thresholds. `--dry-run`, `--machines`. Idempotent. |
 
 ### MPC → QATrack+ pump (QCPump)
@@ -346,6 +347,47 @@ events → forecasting (red/amber) → review surfaces (overview `/spc/`,
 weekly review `/spc/review/`) → notifications. Design/artifacts in
 `openspec/changes/spc-engine/`.
 
+### Clinical boards (change `spc-clinical-boards`)
+
+The presentation layer over the engine, split into two lanes by
+`dashboard.lanes` in `scope.yaml` (clinical vs MPC — declarative, unknown
+areas default to clinical) with the MPPG 8.b vocabulary on clinical
+surfaces and machine-threshold language on MPC ones:
+
+| Surface | URL | Notes |
+|---|---|---|
+| Clinical dashboard | `/spc/` | class cards with clinical counts, machine × sentinel matrix, per-machine clinical board; context cached 10 min (count-validated, `?fresh=1` rebuilds) |
+| MPC beam-check board | `/spc/mpc/` | machine × energy groups, engine states + trend alerts ONLY (never clinical vocabulary); machine-threshold chart links |
+| Unit representative board | `/spc/unit/<pk>/` | per-energy × instrument EWMA levels, innovations, common mode, array-vs-MPC agreement |
+| MLC leaf bank | `/spc/unit/<pk>/leaf-bank/` | bank × position heat map of latest residuals, drill-down to leaf charts (D11 on-the-fly, ≤ 1 s for 360 leaves) |
+| Weekly assessment | `/spc/review/` | clinical red/amber + source + durations + coverage row; reviewer-gated; NO sign-off control |
+| Tolerance catalogue | `/spc/tolerances/` | per-unit bands with integrity flags + MPPG 8.b reference column (cached 12 h) |
+| Series lookup | `/spc/lookup/` | every tracked series (retired lists included) with per-series CSV export |
+
+Every assembled surface serves from the shared cache (10 min TTL,
+count-validated, `?fresh=1` rebuilds) — interactive review actions
+invalidate their scope (bulk dismiss clears the review caches);
+series-chart PNGs cache by data version (12 h); homepage nav trees by
+user+groups (1 h).
+
+**Amber rule (design D3):** the daily statistical amber rule is
+`limits_cusum_x2` (two consecutive beyond-limits/CUSUM sessions), measured
+against the budget (mean ≤ 5% of eligible daily series per data-day,
+populated-day worst ≤ 10%) and recorded with rate + date under
+`dashboard.amber_rule` in `scope.yaml`. Re-measure with `spc_amber_rate
+--days 180` after any spc-engine 7.3 CUSUM retuning; the clinical service
+(`services/clinical.py`) reads the record via `scope.amber_rule()`.
+
+**MPPG 8.b catalogue:** `/spc/tolerances/` (tasks 1.8–1.10) lists every
+(unit, test) band with integrity flags (missing/zero-width/one-sided/peer
+mismatch/type mismatch) and a reference column from
+`qatrack/spc/mppg8b_reference.yaml` (centre-editable, last-match-wins).
+
+**One-sided myQA limits (Phase 1):** `fix_myqa_onesided` (dry-run by
+default) re-evaluates historical instances of one-sided conditions from
+their own source executions; the 2026-12-08 backfill corrected 552
+verdicts and `myqa_validate` reports 0 tolerance diffs.
+
 ### Commands
 
 | Command | Purpose |
@@ -360,6 +402,8 @@ weekly review `/spc/review/`) → notifications. Design/artifacts in
 | `spc_infer_candidates` | boundary-coincidence inference → candidate events |
 | `spc_validate` | retrospective validation report → `pdf/spc_validate_report.md` (read-only) |
 | `spc_review_snapshot` | review page → `pdf/spc_review_snapshot.html` (drive mirror) |
+| `spc_coverage` | read-only per-area census of unanalysed readings (ingest catch-up verification, design D12) |
+| `spc_amber_rate` | read-only measurement of the candidate daily amber rules against the D3 budget; re-run after any CUSUM retuning or the Phase 0 catch-up |
 | `spc_backtest_select` | weekly FULL backtest + model re-selection |
 | `setup_spc_schedules` | register ALL schedules idempotently (see below) |
 | `spc_align_state.sh` / `spc_realign_state.sh` | one-off full alignment scripts (fix rounds) — not part of operations |
