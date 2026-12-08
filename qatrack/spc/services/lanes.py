@@ -22,7 +22,9 @@ def lane_series_pks(lane, refresh=False):
 
     A slug the scope replay cannot attribute (registry pre-dating a scope
     edit) counts as clinical — the same default ``lane_for_area`` uses for
-    unknown areas.
+    unknown areas — and therefore belongs to NO other lane: every lane but
+    clinical requires an explicit area match, keeping the pk sets a
+    partition.
     """
     key = f"{LANE_CACHE_KEY}:{lane}"
     total = models.SpcSeries.objects.filter(enabled=True).count()
@@ -31,12 +33,21 @@ def lane_series_pks(lane, refresh=False):
         return cached[1]
     areas = set(areas_for_lane(lane))
     slug_areas = area_map()
-    pks = tuple(
-        pk
-        for pk, slug in models.SpcSeries.objects.filter(enabled=True).values_list(
-            "pk", "slug"
+    if lane == "clinical":
+        pks = tuple(
+            pk
+            for pk, slug in models.SpcSeries.objects.filter(enabled=True).values_list(
+                "pk", "slug"
+            )
+            if slug not in slug_areas or slug_areas.get(slug) in areas
         )
-        if slug not in slug_areas or slug_areas.get(slug) in areas
-    )
+    else:
+        pks = tuple(
+            pk
+            for pk, slug in models.SpcSeries.objects.filter(enabled=True).values_list(
+                "pk", "slug"
+            )
+            if slug_areas.get(slug) in areas
+        )
     cache.set(key, (total, pks), LANE_CACHE_TTL)
     return pks

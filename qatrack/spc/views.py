@@ -49,7 +49,13 @@ from qatrack.spc.services import review_snapshot as review_snapshot_service
 from qatrack.spc.services.catalog import catalog_rows
 from qatrack.spc.services.clinical import clinical_statuses
 from qatrack.spc.services.inference import coincidence_scan, local_date
-from qatrack.spc.services.lanes import lane_series_pks as _lane_series_pks
+from qatrack.spc.services.lanes import lane_series_pks
+from qatrack.spc.services.representative import (
+    agreement,
+    common_mode,
+    representative_levels,
+)
+from qatrack.units import models as units_models
 
 #: groups allowed to confirm/reject events when SPC_REVIEW_GROUPS is unset
 DEFAULT_REVIEW_GROUPS = ("Physicist", "Admin")
@@ -135,7 +141,7 @@ def _overview_queryset(lane=None):
         )
     )
     if lane:
-        qs = qs.filter(pk__in=_lane_series_pks(lane))
+        qs = qs.filter(pk__in=lane_series_pks(lane))
     return qs.annotate(
         settled=Case(
             When(seg_n__gte=F("floor"), then=True),
@@ -531,6 +537,51 @@ def _forecast_band(series, last_date, row):
         return (dates, lo, med, hi)
     except Exception:  # noqa: BLE001 — a band must never break the page
         return None
+
+
+@login_required
+@xframe_options_sameorigin
+def unit_board(request, pk):
+    """Unit representative-output board (task 2.7, design D4).
+
+    Per-energy × instrument rows from the stored EWMA chain (level,
+    expected today, innovation, verdict), the unit common mode across the
+    clinical instruments, and the array-vs-MPC same-day agreement row when
+    the unit runs MPC beam checks. Computed per request — the D4 measured
+    budget is ≈ 70 live series × 60 points.
+    """
+    if not user_can_view_charts(request.user):
+        return HttpResponseForbidden("SPC chart access required.")
+    unit = get_object_or_404(units_models.Unit, pk=pk)
+
+    series = list(
+        models.SpcSeries.objects.filter(unit=unit, enabled=True).select_related(
+            "unit", "test"
+        )
+    )
+    mpc_pks = set(lane_series_pks("mpc"))
+    clinical = [s for s in series if s.pk not in mpc_pks]
+    mpc = [s for s in series if s.pk in mpc_pks]
+
+    levels = representative_levels(series)
+    rows = sorted(levels.values(), key=lambda lv: (lv.energy or "", lv.instrument))
+    clinical_levels = [levels[s.pk] for s in clinical]
+    mpc_levels = [levels[s.pk] for s in mpc]
+    common = common_mode(clinical_levels)
+    agreement_row = agreement(clinical_levels, mpc_levels)
+
+    return render(
+        request,
+        "spc/unit_board.html",
+        {
+            "unit": unit,
+            "rows": rows,
+            "common": common,
+            "agreement": agreement_row,
+            "n_mpc": len(mpc),
+            "n_clinical": len(clinical),
+        },
+    )
 
 
 @login_required

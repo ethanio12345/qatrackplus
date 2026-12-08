@@ -190,10 +190,10 @@ class TestLaneSeparationViews(TestCase):
             assert self.client.get(url).status_code == 200
 
     def test_lane_pk_map_partitions(self):
-        from qatrack.spc.views import _lane_series_pks
+        from qatrack.spc.services.lanes import lane_series_pks
 
-        clinical = _lane_series_pks("clinical")
-        mpc = _lane_series_pks("mpc")
+        clinical = lane_series_pks("clinical")
+        mpc = lane_series_pks("mpc")
         assert clinical and mpc
         assert not (set(clinical) & set(mpc))
         assert (

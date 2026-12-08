@@ -69,7 +69,9 @@
 
     {% regroup page_obj.object_list by unit.name as unit_groups %}
     {% for unit_group in unit_groups %}
-      <h3>{{ unit_group.grouper }}</h3>
+      <h3>
+        <a href="{% url 'spc:unit-board' unit_group.list.0.unit_id %}">{{ unit_group.grouper }}</a>
+      </h3>
       <table class="table table-condensed table-hover">
         <thead>
           <tr>
