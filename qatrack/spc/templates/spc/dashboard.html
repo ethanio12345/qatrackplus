@@ -20,6 +20,12 @@
             <div class="panel-body">
               <p>{{ card.n_units }} {% trans "units" %}, {{ card.n_series }} {% trans "series" %}</p>
               <p>
+                {% if card.n_clinical_red %}<span class="label label-danger">{{ card.n_clinical_red }} red</span>{% endif %}
+                {% if card.n_clinical_amber %}<span class="label label-warning">{{ card.n_clinical_amber }} amber</span>{% endif %}
+                {% if card.n_clinical_green %}<span class="label label-success">{{ card.n_clinical_green }} green</span>{% endif %}
+                {% if card.n_clinical_na %}<span class="label label-default">{{ card.n_clinical_na }} n/a</span>{% endif %}
+              </p>
+              <p>
                 {% if card.action %}<span class="label label-danger">{{ card.action }} action</span>{% endif %}
                 {% if card.warn %}<span class="label label-warning">{{ card.warn }} warn</span>{% endif %}
                 {% if card.red_amber %}<span class="label label-danger">{{ card.red_amber }} red/amber</span>{% endif %}
@@ -36,6 +42,62 @@
         </div>
       {% endfor %}
     </div>
+
+    {% for board in boards %}
+      <h2>
+        {{ board.label }} — {% trans "clinical state by machine" %}
+        <small class="text-muted">{% trans "MPPG 8.b vocabulary: red = beyond the myQA action limit, amber = warning range, green = within tolerance; worst series per machine" %}</small>
+      </h2>
+      <table class="table table-condensed table-hover" style="max-width: 900px;">
+        <thead>
+          <tr>
+            <th>{% trans "Machine" %}</th>
+            <th>{% trans "Clinical" %}</th>
+            <th>{% trans "Source" %}</th>
+            <th>{% trans "In range" %}</th>
+            <th>{% trans "As of" %}</th>
+            <th>{% trans "Flags 90d" %}</th>
+            <th>{% trans "red" %}</th>
+            <th>{% trans "amber" %}</th>
+            <th>{% trans "n/a" %}</th>
+            <th>{% trans "stale" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in board.machines %}
+            <tr>
+              <th><a href="{% url 'spc:class-table' board.slug %}?unit={{ m.unit_pk }}">{{ m.unit_name }}</a></th>
+              <td>
+                {% if m.state == "red" %}
+                  <span class="label label-danger">{% trans "red" %}</span>
+                {% elif m.state == "amber" %}
+                  <span class="label label-warning">{% trans "amber" %}</span>
+                {% elif m.state == "green" %}
+                  <span class="label label-success">{% trans "green" %}</span>
+                {% elif m.state == "not_applicable" %}
+                  <span class="text-muted">{% trans "n/a" %}</span>
+                {% else %}
+                  <span class="text-muted">{% trans "no data" %}</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if m.source == "myQA" %}myQA{% elif m.source == "statistical" %}{% trans "statistical" %}{% else %}—{% endif %}
+              </td>
+              <td>{% if m.duration %}{{ m.duration }} {% trans "sessions" %}{% else %}—{% endif %}</td>
+              <td>
+                {{ m.as_of|date:"Y-m-d"|default_if_none:"—" }}
+                {% if m.stale %}<span class="label label-default" title="{% trans "no reading within the expected cadence" %}">{% trans "stale" %}</span>{% endif %}
+              </td>
+              <td>{{ m.flags }}</td>
+              <td>{% if m.n_red %}<span class="label label-danger">{{ m.n_red }}</span>{% else %}—{% endif %}</td>
+              <td>{% if m.n_amber %}<span class="label label-warning">{{ m.n_amber }}</span>{% else %}—{% endif %}</td>
+              <td>{% if m.n_not_applicable %}{{ m.n_not_applicable }}{% else %}—{% endif %}</td>
+              <td>{% if m.n_stale %}{{ m.n_stale }}{% else %}—{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endfor %}
 
     {% for matrix in matrices %}
       <h2>

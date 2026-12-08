@@ -47,6 +47,7 @@ from qatrack.spc.scope import load_dashboard_config
 from qatrack.spc.services import events as events_service
 from qatrack.spc.services import review_snapshot as review_snapshot_service
 from qatrack.spc.services.catalog import catalog_rows
+from qatrack.spc.services.clinical import clinical_statuses
 from qatrack.spc.services.inference import coincidence_scan, local_date
 from qatrack.spc.services.lanes import lane_series_pks as _lane_series_pks
 
@@ -294,6 +295,66 @@ def _matrix_data(class_slug="treatment", lane=None):
     return groups
 
 
+#: clinical state rank (worst first) for machine-level board aggregation
+CLINICAL_RANK = {
+    "red": 0,
+    "amber": 1,
+    "green": 2,
+    "not_applicable": 3,
+    "no_data": 4,
+}
+
+
+def _clinical_rows(series_rows):
+    """Attach the derived ClinicalStatus to each annotated series row."""
+    statuses = clinical_statuses(list(series_rows))
+    for row in series_rows:
+        st = statuses.get(row.pk)
+        row.clinical = st.state if st else "no_data"
+        row.clinical_source = st.source if st else ""
+        row.clinical_duration = st.duration_sessions if st else 0
+        row.clinical_as_of = st.as_of if st else None
+        row.clinical_flags = st.flags_90d if st else 0
+        row.clinical_stale = st.stale if st else False
+    return statuses
+
+
+def _machine_board(series_rows, statuses):
+    """Machine-level clinical board rows: worst clinical state across the
+    machine's series in the class, with the worst series' evidence."""
+    machines = {}
+    for row in series_rows:
+        slot = machines.setdefault(
+            row.unit_id,
+            {"unit_pk": row.unit_id, "unit_name": row.unit.name, "series": []},
+        )
+        slot["series"].append(row)
+    board = []
+    for slot in machines.values():
+        ranked = sorted(slot["series"], key=lambda r: CLINICAL_RANK.get(r.clinical, 9))
+        worst = ranked[0]
+        board.append(
+            {
+                "unit_pk": slot["unit_pk"],
+                "unit_name": slot["unit_name"],
+                "state": worst.clinical,
+                "source": worst.clinical_source,
+                "duration": worst.clinical_duration,
+                "as_of": worst.clinical_as_of,
+                "flags": worst.clinical_flags,
+                "stale": worst.clinical_stale,
+                "n_red": sum(1 for r in slot["series"] if r.clinical == "red"),
+                "n_amber": sum(1 for r in slot["series"] if r.clinical == "amber"),
+                "n_not_applicable": sum(
+                    1 for r in slot["series"] if r.clinical == "not_applicable"
+                ),
+                "n_stale": sum(1 for r in slot["series"] if r.clinical_stale),
+            }
+        )
+    board.sort(key=lambda m: (CLINICAL_RANK.get(m["state"], 9), m["unit_name"]))
+    return board
+
+
 @login_required
 @xframe_options_sameorigin
 def dashboard(request):
@@ -306,6 +367,7 @@ def dashboard(request):
 
     classes = load_dashboard_config().classes
     cards = []
+    boards = []
     candidates_qs = models.SpcEvent.objects.filter(
         status=models.SpcEvent.STATUS_CANDIDATE,
         source=models.SpcEvent.SOURCE_INFERRED,
@@ -322,6 +384,8 @@ def dashboard(request):
             red_amber=Count("id", filter=Q(forecast_state__in=("red", "amber"))),
             noise=Count("id", filter=Q(noise_changed=True)),
         )
+        rows = list(qs)
+        statuses = _clinical_rows(rows)
         cards.append(
             {
                 "slug": cls.slug,
@@ -335,8 +399,20 @@ def dashboard(request):
                 "candidates": candidates_qs.filter(
                     unit__type__name__in=cls.unit_types
                 ).count(),
+                "n_clinical_red": sum(1 for r in rows if r.clinical == "red"),
+                "n_clinical_amber": sum(1 for r in rows if r.clinical == "amber"),
+                "n_clinical_green": sum(1 for r in rows if r.clinical == "green"),
+                "n_clinical_na": sum(1 for r in rows if r.clinical == "not_applicable"),
             }
         )
+        if rows:
+            boards.append(
+                {
+                    "slug": cls.slug,
+                    "label": cls.label,
+                    "machines": _machine_board(rows, statuses),
+                }
+            )
     matrices = []
     for cls in classes:
         groups = _matrix_data(cls.slug, lane="clinical")
@@ -345,7 +421,7 @@ def dashboard(request):
     return render(
         request,
         "spc/dashboard.html",
-        {"cards": cards, "matrices": matrices},
+        {"cards": cards, "matrices": matrices, "boards": boards},
     )
 
 
@@ -398,6 +474,7 @@ def class_table(request, slug="all"):
 
     paginator = Paginator(series_qs.order_by("unit__name", "name"), OVERVIEW_PAGE_SIZE)
     page = paginator.get_page(request.GET.get("page"))
+    _clinical_rows(page.object_list)
 
     context = {
         "page_obj": page,

@@ -74,6 +74,12 @@
         <thead>
           <tr>
             <th>{% trans "Series" %}</th>
+            <th>{% trans "Clinical" %}</th>
+            <th>{% trans "Source" %}</th>
+            <th>{% trans "In range" %}</th>
+            <th>{% trans "Trend" %}</th>
+            <th>{% trans "As of" %}</th>
+            <th>{% trans "Flags 90d" %}</th>
             <th>{% trans "Tier" %}</th>
             <th>{% trans "Centre" %}</th>
             <th>{% trans "σ" %}</th>
@@ -83,13 +89,51 @@
             <th>{% trans "Noise" %}</th>
             <th>{% trans "Filtered" %}</th>
             <th>{% trans "Last event" %}</th>
-            <th>{% trans "Forecast" %}</th>
           </tr>
         </thead>
         <tbody>
           {% for s in unit_group.list %}
             <tr>
               <td><a href="{% url 'spc:series-chart' s.pk %}">{{ s.name }}</a></td>
+              <td>
+                {% if s.clinical == "red" %}
+                  <span class="label label-danger">{% trans "red" %}</span>
+                {% elif s.clinical == "amber" %}
+                  <span class="label label-warning">{% trans "amber" %}</span>
+                {% elif s.clinical == "green" %}
+                  <span class="label label-success">{% trans "green" %}</span>
+                {% elif s.clinical == "not_applicable" %}
+                  <span class="text-muted">{% trans "n/a" %}</span>
+                {% else %}
+                  <span class="text-muted">{% trans "no data" %}</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if s.clinical_source == "myQA" %}
+                  <span class="text-muted">myQA</span>
+                {% elif s.clinical_source == "statistical" %}
+                  <span class="text-muted">{% trans "statistical" %}</span>
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>
+                {% if s.clinical_duration %}<span title="{% trans "consecutive sessions in the warning range" %}">{{ s.clinical_duration }} {% trans "sessions" %}</span>{% else %}—{% endif %}
+              </td>
+              <td>
+                {% if s.forecast_state == "red" %}
+                  <span title="{% trans "forecast crosses an action level soon" %}">▲ {% trans "red" %}</span>
+                {% elif s.forecast_state == "amber" %}
+                  <span title="{% trans "forecast trends towards a limit" %}">△ {% trans "amber" %}</span>
+                {% else %}
+                  <span class="text-muted" title="{% trans "not forecast" %}">○</span>
+                {% endif %}
+              </td>
+              <td>
+                {{ s.clinical_as_of|date:"Y-m-d"|default_if_none:"—" }}
+                {% if s.clinical_stale %}<span class="label label-default" title="{% trans "no reading within the expected cadence — last-known values shown" %}">{% trans "stale" %}</span>{% endif %}
+              </td>
+              <td>{{ s.clinical_flags }}</td>
               <td>{{ s.tier }}</td>
               <td>
                 {% if s.display_status == "insufficient" %}
@@ -123,13 +167,6 @@
               <td>{% if s.noise_changed %}<span class="label label-warning">{% trans "noise" %}</span>{% endif %}</td>
               <td>{{ s.filtered_count }}</td>
               <td>{{ s.last_event|default_if_none:"—" }}</td>
-              <td>
-                {% if s.forecast_state %}
-                  <span class="label {% if s.forecast_state == 'red' %}label-danger{% elif s.forecast_state == 'amber' %}label-warning{% else %}label-default{% endif %}">{{ s.forecast_state }}</span>
-                {% else %}
-                  <span class="text-muted">{% trans "not forecast" %}</span>
-                {% endif %}
-              </td>
             </tr>
           {% endfor %}
         </tbody>
