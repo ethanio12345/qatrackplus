@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block head_title %}{% trans "SPC — MLC leaf bank" %} {{ unit.name }}{% endblock %}
+
+{% block body %}
+<div class="row">
+  <div class="col-md-12">
+    <div class="page-header">
+      <h1>{{ unit.name }}
+        <small>{% trans "MLC leaf residuals — bank × position" %}</small></h1>
+      <p class="text-muted">
+        {% trans "Each cell is a leaf's latest stored residual against its per-session bank mean (Varian MPC Collimation Devices). Stronger orange = larger |residual| within this machine; a single standout leaf stands out from its bank. Click a cell for the leaf's full series chart." %}
+      </p>
+    </div>
+
+    <table class="table table-bordered table-condensed" style="max-width: 900px; text-align: center;">
+      <thead>
+        <tr>
+          <th style="text-align: center;">{% trans "Pos" %}</th>
+          {% for bank in banks %}
+            <th style="text-align: center;">{{ bank|upper }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <th style="text-align: center;">{{ row.position }}</th>
+            {% for entry in row.cells %}
+              {% if entry.cell %}
+                <td style="background: {{ entry.cell.colour }}; text-align: center;"
+                    title="{{ entry.cell.source_name }} — {% trans 'rank' %} {{ entry.cell.rank }}/{{ bank_map.n_leaves }}">
+                  <a style="color: inherit;"
+                     href="{% url 'spc:series-chart' entry.cell.series_pk %}">
+                    {{ entry.cell.residual|floatformat:3 }}</a>
+                </td>
+              {% else %}
+                <td class="text-muted">—</td>
+              {% endif %}
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <p class="text-muted">
+      {% blocktrans with n=bank_map.n_leaves %}
+        {{ n }} leaves tracked.
+      {% endblocktrans %}
+      {% if stale_count %}
+        {{ stale_count }} {% trans "leaves have no reading in the last 7 days." %}
+      {% endif %}
+    </p>
+  </div>
+</div>
+{% endblock %}

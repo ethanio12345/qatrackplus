@@ -57,6 +57,7 @@ from qatrack.spc.services.clinical import clinical_statuses
 from qatrack.spc.services.coverage import area_map
 from qatrack.spc.services.inference import coincidence_scan, local_date
 from qatrack.spc.services.lanes import lane_series_pks
+from qatrack.spc.services.leaf_bank import leaf_units_map
 from qatrack.spc.services.representative import (
     agreement,
     common_mode,
@@ -641,6 +642,7 @@ def mpc_board(request):
         .annotate(last_point=Max("points__work_completed"))
         .order_by("unit__name", "energy", "name")
     )
+    leaf_units = leaf_units_map()
     machines = defaultdict(lambda: defaultdict(list))
     for row in rows:
         energy = (row.energy or "").strip().upper() or "—"
@@ -652,12 +654,59 @@ def mpc_board(request):
                 {"energy": energy, "series": series}
                 for energy, series in sorted(energies.items())
             ],
+            "leaf_unit_pk": next(
+                (pk for pk, unit_name in leaf_units.items() if unit_name == name),
+                None,
+            ),
         }
         for name, energies in sorted(machines.items())
     ]
     context = {"machines": machine_groups, "n_series": len(rows)}
     cache.set(MPC_CACHE_KEY, (total, context), MPC_CACHE_TTL)
     return render(request, "spc/mpc.html", context)
+
+
+@login_required
+@xframe_options_sameorigin
+def leaf_bank(request, pk):
+    """MLC leaf bank heat map (task 3.2, design D11): bank × position cells
+    of the latest stored residual per derived leaf series, ranked so a
+    standout leaf is findable, with drill-down to each leaf's series chart.
+    On-the-fly aggregation — the D11 measured query is ~39 ms for 360
+    leaves; a perf test guards the render."""
+    if not user_can_view_charts(request.user):
+        return HttpResponseForbidden("SPC chart access required.")
+    unit = get_object_or_404(units_models.Unit, pk=pk)
+
+    total = models.SpcSeries.objects.filter(enabled=True).count()
+    key = f"{UNIT_BOARD_CACHE_KEY}:leafbank:{unit.pk}:{unit.name}"
+    cached = None if request.GET.get("fresh") else cache.get(key)
+    if cached is not None and cached[0] == total:
+        bank_map = cached[1]
+    else:
+        from qatrack.spc.services.leaf_bank import leaf_bank_data
+
+        bank_map = leaf_bank_data(unit)
+        cache.set(key, (total, bank_map), UNIT_BOARD_CACHE_TTL)
+
+    from qatrack.spc.services.leaf_bank import stale_leaf_count
+
+    rows = []
+    for position in bank_map.positions:
+        row_cells = [
+            {"bank": bank, "cell": bank_map.cells.get((bank, position))}
+            for bank in bank_map.banks
+        ]
+        rows.append({"position": position, "cells": row_cells})
+
+    context = {
+        "unit": unit,
+        "bank_map": bank_map,
+        "banks": bank_map.banks,
+        "rows": rows,
+        "stale_count": stale_leaf_count(bank_map),
+    }
+    return render(request, "spc/leaf_bank.html", context)
 
 
 @login_required

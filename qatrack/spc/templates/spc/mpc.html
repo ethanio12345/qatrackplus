@@ -15,7 +15,13 @@
     </div>
 
     {% for machine in machines %}
-      <h3>{{ machine.name }}</h3>
+      <h3>
+        {{ machine.name }}
+        {% if machine.leaf_unit_pk %}
+          <a class="btn btn-xs btn-default"
+             href="{% url 'spc:leaf-bank' machine.leaf_unit_pk %}">{% trans "leaf bank" %}</a>
+        {% endif %}
+      </h3>
       {% for group in machine.energies %}
         <h4 class="text-muted" style="margin-bottom: 4px;">{{ group.energy }}</h4>
         <table class="table table-condensed table-hover" style="max-width: 1000px;">
