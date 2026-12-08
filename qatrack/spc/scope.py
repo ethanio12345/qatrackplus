@@ -117,6 +117,7 @@ class DashboardConfig:
     hidden: list
     tiers: dict  # slug -> [fnmatch patterns] ("primary", "geometric"; rest → secondary)
     matrix: dict  # class slug -> [{label, patterns}] sentinel columns
+    lanes: dict  # scope area name -> "clinical" | "mpc" (unknown → clinical)
 
 
 def _fnmatch_to_regex(pattern):
@@ -150,7 +151,9 @@ def load_dashboard_config(path=None):
     DASHBOARD surfaces only (presentation hiding — the engine keeps tracking
     them); ``tiers`` maps metric tier → fnmatch patterns on metric_family
     (anything unmatched is "secondary"); ``matrix`` maps class slug → the
-    sentinel columns shown on the landing page's machine × metric matrix.
+    sentinel columns shown on the landing page's machine × metric matrix;
+    ``lanes`` maps scope area name → "clinical" | "mpc" (change
+    spc-clinical-boards, design D1 — presentation-only lane split).
     """
     raw = yaml.safe_load((path or SCOPE_YAML).read_text(encoding="utf-8"))
     dash = raw.get("dashboard", {}) or {}
@@ -168,7 +171,19 @@ def load_dashboard_config(path=None):
         hidden=list(dash.get("hidden_units", [])),
         tiers=dict(dash.get("tiers", {}) or {}),
         matrix=dict(dash.get("matrix", {}) or {}),
+        lanes=dict(dash.get("lanes", {}) or {}),
     )
+
+
+def lane_for_area(area_name):
+    """'clinical' | 'mpc' for a scope area name (unknown areas → clinical)."""
+    return load_dashboard_config().lanes.get(area_name, "clinical")
+
+
+def areas_for_lane(lane):
+    """Scope area names belonging to ``lane`` (unknown areas count as clinical)."""
+    _, areas = load_scope()
+    return [a.name for a in areas if lane_for_area(a.name) == lane]
 
 
 def dashboard_class_for(unit_type_name):

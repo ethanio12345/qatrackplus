@@ -15,15 +15,14 @@ from collections import Counter
 from qatrack.qa import models as qa_models
 from qatrack.qa.utils import get_internal_user
 from qatrack.spc import models as spc_models
-from qatrack.spc.scope import dashboard_class_for, load_scope
+from qatrack.spc.scope import areas_for_lane, dashboard_class_for
 from qatrack.spc.services.coverage import area_map
-
-MPC_AREAS = frozenset({"mpc", "mpc_leaf"})
 
 
 def clinical_areas():
-    """Scope area names of the clinical lane (everything but the MPC areas)."""
-    return [a.name for a in load_scope()[1] if a.name not in MPC_AREAS]
+    """Scope area names of the clinical lane (everything the lanes mapping
+    does not send to the MPC board)."""
+    return areas_for_lane("clinical")
 
 
 def _round(value):

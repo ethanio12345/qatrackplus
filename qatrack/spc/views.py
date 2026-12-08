@@ -47,7 +47,44 @@ from qatrack.spc.scope import load_dashboard_config
 from qatrack.spc.services import events as events_service
 from qatrack.spc.services import review_snapshot as review_snapshot_service
 from qatrack.spc.services.catalog import catalog_rows
+from qatrack.spc.services.coverage import area_map
 from qatrack.spc.services.inference import coincidence_scan, local_date
+
+#: cached pk sets per lane (design D1) — refreshed by cache warming after a
+#: deploy; a cold rebuild replays the scope resolution (~20 s)
+LANE_CACHE_KEY = "spc_lane_series_pks"
+LANE_CACHE_TTL = 60 * 60 * 12
+
+
+def _lane_series_pks(lane, refresh=False):
+    """pks of enabled series whose scope area maps to ``lane`` (task 2.2).
+
+    The area attribution replays the registry-sync resolution (first UTC
+    wins per slug), so it is computed once per lane and cached in the shared
+    cache next to the tolerance catalogue; ``refresh=True`` recomputes. The
+    cache entry carries the enabled-series count and is recomputed when the
+    registry grows (a sync mid-TTL must not leave new series invisible).
+    """
+    key = f"{LANE_CACHE_KEY}:{lane}"
+    total = models.SpcSeries.objects.filter(enabled=True).count()
+    cached = None if refresh else cache.get(key)
+    if cached is not None and cached[0] == total:
+        return cached[1]
+    areas = set(scope.areas_for_lane(lane))
+    slug_areas = area_map()
+    # a slug the scope replay cannot attribute (registry pre-dating a
+    # scope edit, synthetic fixtures) counts as clinical — the same
+    # default lane_for_area uses for unknown areas
+    pks = tuple(
+        pk
+        for pk, slug in models.SpcSeries.objects.filter(enabled=True).values_list(
+            "pk", "slug"
+        )
+        if slug not in slug_areas or slug_areas.get(slug) in areas
+    )
+    cache.set(key, (total, pks), LANE_CACHE_TTL)
+    return pks
+
 
 #: groups allowed to confirm/reject events when SPC_REVIEW_GROUPS is unset
 DEFAULT_REVIEW_GROUPS = ("Physicist", "Admin")
@@ -80,7 +117,7 @@ def user_can_view_charts(user):
     return user.has_perm("qa.can_view_charts")
 
 
-def _overview_queryset():
+def _overview_queryset(lane=None):
     """The annotated series registry behind the dashboard surfaces.
 
     One query: open-segment state, latest signal outcome, noise-changed
@@ -88,7 +125,9 @@ def _overview_queryset():
     arrive as annotations so an 8k-series registry renders in pages.
     Hidden units (scope.yaml ``dashboard.hidden_units`` — decommissioned and
     fixture machines) are excluded here: DASHBOARD surfaces only, the engine
-    keeps tracking them.
+    keeps tracking them. ``lane`` additionally scopes the registry to one
+    presentation lane (``"clinical"`` on the dashboard surfaces so MPC series
+    only appear on the MPC board — change spc-clinical-boards, task 2.2).
     """
     seg = models.SpcSegment.objects.filter(series=OuterRef("pk")).order_by(
         "-valid_from"
@@ -130,6 +169,8 @@ def _overview_queryset():
             forecast_state=Subquery(fcst.values("state")[:1]),
         )
     )
+    if lane:
+        qs = qs.filter(pk__in=_lane_series_pks(lane))
     return qs.annotate(
         settled=Case(
             When(seg_n__gte=F("floor"), then=True),
@@ -198,7 +239,7 @@ def _group_rows_by_class(rows):
     ]
 
 
-def _matrix_data(class_slug="treatment"):
+def _matrix_data(class_slug="treatment", lane=None):
     """Machine × sentinel matrix groups for the landing page, with
     per-energy breakdowns inside every cell.
 
@@ -226,7 +267,7 @@ def _matrix_data(class_slug="treatment"):
         for col in cols:
             union_q |= scope.patterns_q(col["patterns"])
         rows = list(
-            _overview_queryset()
+            _overview_queryset(lane=lane)
             .filter(unit__type__name__in=unit_types)
             .filter(union_q)
             .annotate(npts=Count("points"))
@@ -306,7 +347,9 @@ def dashboard(request):
         source=models.SpcEvent.SOURCE_INFERRED,
     )
     for cls in classes:
-        qs = _overview_queryset().filter(unit__type__name__in=cls.unit_types)
+        qs = _overview_queryset(lane="clinical").filter(
+            unit__type__name__in=cls.unit_types
+        )
         agg = qs.aggregate(
             n_series=Count("id"),
             n_units=Count("unit", distinct=True),
@@ -332,7 +375,7 @@ def dashboard(request):
         )
     matrices = []
     for cls in classes:
-        groups = _matrix_data(cls.slug)
+        groups = _matrix_data(cls.slug, lane="clinical")
         if groups:
             matrices.append({"slug": cls.slug, "label": cls.label, "groups": groups})
     return render(
@@ -357,7 +400,7 @@ def class_table(request, slug="all"):
     if slug != "all" and cls is None:
         raise Http404("Unknown equipment class.")
 
-    series_qs = _overview_queryset()
+    series_qs = _overview_queryset(lane="clinical")
     if cls is not None:
         series_qs = series_qs.filter(unit__type__name__in=cls.unit_types)
     unit = request.GET.get("unit") or ""

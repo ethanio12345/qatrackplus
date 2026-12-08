@@ -170,6 +170,19 @@ areas:
 # presentation-only: the engine keeps ingesting and tracking them, history
 # stays intact.
 dashboard:
+  # Lane split (change spc-clinical-boards, design D1): scope area name →
+  # "clinical" | "mpc". Presentation only — ingestion, detection and storage
+  # are unchanged, and every series stays reachable through lookup. Areas not
+  # listed resolve safely to the clinical lane.
+  lanes:
+    mpc: mpc
+    mpc_leaf: mpc
+    daily_constancy: clinical
+    exacTrac: clinical
+    ct: clinical
+    mri: clinical
+    chamber: clinical
+    monthly_linac: clinical
   classes:
     treatment:
       label: "Treatment"

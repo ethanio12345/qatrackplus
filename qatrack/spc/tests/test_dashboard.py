@@ -244,9 +244,9 @@ class TestLandingDashboard(TestCase):
         assert energies["6MV"]["status"] == "ok"
         assert energies["10MV"]["status"] == "warn"
         assert energies["10FFF"]["status"] == "ok"
-        # energy field (MPC-style) also resolves: 6x -> '6X'
-        mpc = _series(unit, "mpcout", family="beamgroup_beamoutputchange", energy="6x")
-        _ = mpc
+        # a clinical series carrying the energy field also resolves: 6x -> '6X'
+        # (MPC-style beamoutputchange families are on the MPC board now)
+        _ = _series(unit, "out6x", family="dose_output", energy="6x")
         response = self.client.get(reverse("spc:dashboard"))
         machines = _machines(response, "treatment")
         row = machines["LA524: H196713"]
