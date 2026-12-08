@@ -64,8 +64,25 @@ def _unit_series(
     return series, segment, point
 
 
+def _clear_surface_caches():
+    """Assembled surfaces are TTL-cached (caching directive): tests start
+    cold. Deletes every scope of each cached context."""
+    from django.core.cache import cache
+
+    for key in (
+        "spc_dashboard_context",
+        "spc_mpc_context",
+        "spc_review_context:all",
+        "spc_review_context:treatment",
+        "spc_review_context:simulation",
+        "spc_review_context:dosimetry",
+    ):
+        cache.delete(key)
+
+
 class ReviewBase(TestCase):
     def setUp(self):
+        _clear_surface_caches()
         self.reviewer = _reviewer()
         self.client.force_login(self.reviewer)
 

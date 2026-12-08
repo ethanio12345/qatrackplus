@@ -1,5 +1,8 @@
+import logging
+
 from django.apps import apps
 from django.contrib.sites.shortcuts import get_current_site
+from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -13,12 +16,34 @@ from django_comments.forms import CommentForm
 
 from qatrack.qa.trees import BootstrapCategoryTree, BootstrapFrequencyTree
 
+logger = logging.getLogger(__name__)
+
+#: the login landing page walks every frequency/category/UTC for the
+#: user's groups per request — pure configuration navigation, so cache it
+#: per user+groups for an hour (a config edit shows within the hour or on
+#: ``?fresh=1``; never instance data, so no clinical staleness risk)
+HOME_TREES_CACHE_KEY = "qatrack_home_trees"
+HOME_TREES_CACHE_TTL = 60 * 60
+
 
 def homepage(request):
-    context = {
-        'freq_tree': BootstrapFrequencyTree(request.user.groups.all()).generate(),
-        'cat_tree': BootstrapCategoryTree(request.user.groups.all()).generate(),
-    }
+    groups = request.user.groups.all()
+    group_sig = ",".join(
+        str(pk) for pk in groups.order_by("pk").values_list("pk", flat=True)
+    )
+    key = f"{HOME_TREES_CACHE_KEY}:{request.user.pk}:{group_sig}"
+    cached = None if request.GET.get("fresh") else cache.get(key)
+    if cached is not None:
+        context = cached
+    else:
+        context = {
+            "freq_tree": BootstrapFrequencyTree(groups).generate(),
+            "cat_tree": BootstrapCategoryTree(groups).generate(),
+        }
+        try:
+            cache.set(key, context, HOME_TREES_CACHE_TTL)
+        except Exception:  # unpicklable tree payload — render uncached
+            logger.warning("homepage tree cache set failed", exc_info=True)
     return render(request, "homepage.html", context)
 
 
@@ -42,66 +67,66 @@ def ajax_comment(request, next=None, using=None):
 
     user_is_authenticated = request.user.is_authenticated
     if user_is_authenticated:
-        if not data.get('name', ''):
+        if not data.get("name", ""):
             data["name"] = request.user.get_full_name() or request.user.get_username()
-        if not data.get('email', ''):
+        if not data.get("email", ""):
             data["email"] = request.user.email
 
     # Look up the object we're trying to comment about
     ctype = data.get("content_type")
     object_pk = data.get("object_pk")
     if ctype is None or object_pk is None:
-        return JsonResponse({'error': True, 'message': _('Missing content_type or object_pk field.')}, status=500)
+        return JsonResponse(
+            {"error": True, "message": _("Missing content_type or object_pk field.")},
+            status=500,
+        )
     try:
         model = apps.get_model(*ctype.split(".", 1))
         target = model._default_manager.using(using).get(pk=object_pk)
     except TypeError:
-        return JsonResponse({
-            'error': True,
-            'message': _('Invalid content_type value: %(content_type)r') % {
-                'content_type': escape(ctype)
-            }
-        },
-                            status=500)
+        return JsonResponse(
+            {
+                "error": True,
+                "message": _("Invalid content_type value: %(content_type)r")
+                % {"content_type": escape(ctype)},
+            },
+            status=500,
+        )
     except AttributeError:
         return JsonResponse(
             {
-                'error':
-                    True,
-                'message':
-                    _('The given content-type %(content_type)r does not resolve to a valid model.') % {
-                        'content_type': escape(ctype)
-                    }
+                "error": True,
+                "message": _(
+                    "The given content-type %(content_type)r does not resolve to a valid model."
+                )
+                % {"content_type": escape(ctype)},
             },
             status=500,
         )
     except ObjectDoesNotExist:
         return JsonResponse(
             {
-                'error':
-                    True,
-                'message':
-                    _('No object matching content-type %(content_type)r and object PK %(object_id)r exists.') % {
-                        'content_type': escape(ctype),
-                        'object_id': escape(object_pk)
-                    },
+                "error": True,
+                "message": _(
+                    "No object matching content-type %(content_type)r and object PK %(object_id)r exists."
+                )
+                % {"content_type": escape(ctype), "object_id": escape(object_pk)},
             },
             status=500,
         )
     except (ValueError, ValidationError) as e:
         return JsonResponse(
             {
-                'error':
-                    True,
-                'message':
-                    _(
-                        'Attempting to get content-type %(content_type)r and '
-                        'object PK %(object_id)r exists raised %(error_class)s'
-                    ) % {
-                        'content_type': escape(ctype),
-                        'object_id': escape(object_pk),
-                        'error_class': e.__class__.__name__,
-                    }
+                "error": True,
+                "message": _(
+                    "Attempting to get content-type %(content_type)r and "
+                    "object PK %(object_id)r exists raised %(error_class)s"
+                )
+                % {
+                    "content_type": escape(ctype),
+                    "object_id": escape(object_pk),
+                    "error_class": e.__class__.__name__,
+                },
             },
             status=500,
         )
@@ -116,8 +141,9 @@ def ajax_comment(request, next=None, using=None):
     if form.security_errors():
         return JsonResponse(
             {
-                'error': True,
-                'message': 'The comment form failed security verification: %s' % escape(str(form.security_errors()))
+                "error": True,
+                "message": "The comment form failed security verification: %s"
+                % escape(str(form.security_errors())),
             },
             status=500,
         )
@@ -126,9 +152,9 @@ def ajax_comment(request, next=None, using=None):
     if form.errors:
         return JsonResponse(
             {
-                'error': True,
-                'message': _('The comment submission failed'),
-                'extra': form.errors
+                "error": True,
+                "message": _("The comment submission failed"),
+                "extra": form.errors,
             },
             status=400,
         )
@@ -146,21 +172,22 @@ def ajax_comment(request, next=None, using=None):
         request=request,
     )
 
-    for (receiver, response) in responses:
+    for receiver, response in responses:
         if response is False:
             return JsonResponse(
                 {
-                    'error':
-                        True,
-                    'message':
-                        _('comment_will_be_posted receiver %(receiver_name)r killed the comment') % {
-                            'receiver_name': receiver.__name__,
-                        },
+                    "error": True,
+                    "message": _(
+                        "comment_will_be_posted receiver %(receiver_name)r killed the comment"
+                    )
+                    % {
+                        "receiver_name": receiver.__name__,
+                    },
                 },
                 status=500,
             )
 
-    edit_tli = 'edit-tli' in data and data['edit-tli'] == 'edit-tli'
+    edit_tli = "edit-tli" in data and data["edit-tli"] == "edit-tli"
     # Save the comment and signal that it was saved
     comment.save()
     dc_signals.comment_was_posted.send(
@@ -170,30 +197,37 @@ def ajax_comment(request, next=None, using=None):
         edit_tli=edit_tli,
     )
 
-    return JsonResponse({
-        'success': True,
-        'comment': comment.comment,
-        'c_id': comment.id,
-        'user_name': comment.user.get_full_name(),
-        'submit_date': comment.submit_date,
-        'template': render_to_string('comments/comment.html', {
-            'comment': comment,
-            'hidden': True
-        })
-    })
+    return JsonResponse(
+        {
+            "success": True,
+            "comment": comment.comment,
+            "c_id": comment.id,
+            "user_name": comment.user.get_full_name(),
+            "submit_date": comment.submit_date,
+            "template": render_to_string(
+                "comments/comment.html", {"comment": comment, "hidden": True}
+            ),
+        }
+    )
 
 
 def handle_error(request, code, type_, message, exception=None):
     context = {
-        'code': code,
-        'type': type_,
-        'message': message,
+        "code": code,
+        "type": type_,
+        "message": message,
     }
-    return render(request, 'site_error.html', context, status=code)
+    return render(request, "site_error.html", context, status=code)
 
 
 def handle_400(request, exception=None):
-    return handle_error(request, 400, _("Bad Request"), _("Please check your ALLOWED_HOST setting."), exception)
+    return handle_error(
+        request,
+        400,
+        _("Bad Request"),
+        _("Please check your ALLOWED_HOST setting."),
+        exception,
+    )
 
 
 def handle_403(request, exception=None):
@@ -221,6 +255,8 @@ def handle_500(request, exception=None):
         request,
         500,
         _("Server Error"),
-        _("Sorry, the server experienced an error processing your request. The site admin has been notified "),
+        _(
+            "Sorry, the server experienced an error processing your request. The site admin has been notified "
+        ),
         exception,
     )

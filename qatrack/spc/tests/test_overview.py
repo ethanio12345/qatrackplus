@@ -11,6 +11,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from qatrack.qa import models as qa_models
 from qatrack.qa.tests import utils as qa_utils
 from qatrack.reports.qc import trend_engine
 from qatrack.spc import charting, models
@@ -228,7 +229,8 @@ class TestNavigation(OverviewBase):
         assert "SPC MPC" not in html
 
     def test_mpc_board_only_lists_mpc_series(self):
-        """The MPC board lists MPC-lane series, not clinical ones (2.12)."""
+        """The MPC board lists MPC-lane series, not clinical ones (2.12),
+        grouped by machine and energy with engine vocabulary only (3.1)."""
         from qatrack.spc.tests.test_lanes import _tracked_fixture
 
         _tracked_fixture(
@@ -243,16 +245,67 @@ class TestNavigation(OverviewBase):
 
         dj_cache.cache.delete("spc_lane_series_pks:clinical")
         dj_cache.cache.delete("spc_lane_series_pks:mpc")
-        try:
-            self.client.force_login(self.user)
-            response = self.client.get(reverse("spc:mpc-board"))
-            assert response.status_code == 200
-            html = response.content.decode()
-            assert "NAV Beam Output Change" in html
-            assert "NAV kV Dose Output" not in html
-        finally:
-            dj_cache.cache.delete("spc_lane_series_pks:clinical")
-            dj_cache.cache.delete("spc_lane_series_pks:mpc")
+        dj_cache.cache.delete("spc_dashboard_context")
+        dj_cache.cache.delete("spc_mpc_context")
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("spc:mpc-board"))
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "NAV Beam Output Change" in html
+        assert "NAV kV Dose Output" not in html
+        # machine-threshold language, engine states, no clinical vocab in
+        # the BOARD body (the site chrome's nav legitimately links to the
+        # clinical board by name, so slice from the page content)
+        import re
+
+        body = html[html.index('class="page-header"') :]
+        assert "machine threshold" in body
+        assert "Trend alert" in body  # column header
+        for forbidden in ("red", "amber", "clinical"):
+            assert not re.search(rf"\b{forbidden}\b", body.lower()), forbidden
+        # chart links carry machine-threshold lines
+        assert "machine_thresholds=1" in html
+
+    def test_machine_threshold_lines_labelled_as_machine(self):
+        """?machine_thresholds=1 draws the stored band labelled as machine
+        thresholds — never clinical action/tolerance wording (3.1)."""
+        from qatrack.spc.views import _threshold_lines
+
+        class FakeRequest:
+            def __init__(self, params):
+                self.GET = params
+
+        user, _ = User.objects.get_or_create(
+            username="mpc_threshold_tests", defaults={"is_staff": True}
+        )
+        unit = qa_utils.create_unit(name="MPCT: H200016")
+        tol = qa_models.Tolerance.objects.create(
+            type="absolute",
+            act_low=-2.0,
+            tol_low=-1.0,
+            tol_high=1.0,
+            act_high=2.0,
+            created_by=user,
+            modified_by=user,
+        )
+        _ = user
+        from qatrack.spc.tests.test_dashboard import _series as dash_series
+
+        series = dash_series(unit, "mpcout", family="beamgroup_beamoutputchange")
+        uti = qa_models.UnitTestInfo.objects.create(unit=unit, test=series.test)
+        uti.tolerance = tol
+        uti.save()
+        clinical = _threshold_lines(series, FakeRequest({"thresholds": "1"}))
+        assert any("action" in line["label"] for line in clinical)
+        assert any("tolerance" in line["label"] for line in clinical)
+        machine = _threshold_lines(series, FakeRequest({"machine_thresholds": "1"}))
+        assert machine
+        assert all("machine threshold" in line["label"] for line in machine)
+        assert not any("action" in line["label"] for line in machine)
+        assert not any("tolerance" in line["label"] for line in machine)
+        assert {line["y"] for line in machine} == {-2.0, -1.0, 1.0, 2.0}
+        # neither param -> no lines
+        assert _threshold_lines(series, FakeRequest({})) == []
 
     def test_homepage_quick_link_gated(self):
         _tracked_series("homeseries", "LA414", n=12)

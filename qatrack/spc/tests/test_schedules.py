@@ -216,6 +216,10 @@ class TestDryEndToEnd(TestCase):
         )
 
         # 1. review page shows it
+        from django.core.cache import cache
+
+        for scope in ("all", "treatment", "simulation", "dosimetry"):
+            cache.delete(f"spc_review_context:{scope}")
         phys = User.objects.create_user(username="e2ephys", password="pw")
         group, _ = Group.objects.get_or_create(name="SPC Reviewers")
         phys.groups.add(group)

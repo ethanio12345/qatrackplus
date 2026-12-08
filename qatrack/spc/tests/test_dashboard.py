@@ -11,6 +11,7 @@ from django.utils import timezone
 from qatrack.qa import models as qa_models
 from qatrack.qa.tests import utils as qa_utils
 from qatrack.spc import models, scope
+from qatrack.spc.tests.test_review import _clear_surface_caches
 from qatrack.units.models import UnitType
 
 FIXTURES = "fixtures/"  # noqa: F401 — silence accidental import removals
@@ -169,6 +170,7 @@ def _clear_dashboard_cache():
 class TestHiddenUnits(TestCase):
     def setUp(self):
         _clear_dashboard_cache()
+        _clear_surface_caches()
         self.user = _viewer()
         self.client.force_login(self.user)
 
@@ -197,6 +199,7 @@ def _series_ok(unit_name, family):
 class TestLandingDashboard(TestCase):
     def setUp(self):
         _clear_dashboard_cache()
+        _clear_surface_caches()
         self.user = _viewer()
         self.client.force_login(self.user)
 
@@ -411,6 +414,7 @@ class TestClassTable(TestCase):
 class TestReviewTabs(TestCase):
     def setUp(self):
         _clear_dashboard_cache()
+        _clear_surface_caches()
         from django.contrib.auth.models import Group
 
         self.user = User.objects.create_user(username="tabphys", password="pw")

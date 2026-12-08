@@ -9,30 +9,75 @@
     <div class="page-header">
       <h1>{% trans "SPC — MPC beam checks" %}
         <small>{{ n_series }} {% trans "series" %}</small></h1>
+      <p class="text-muted">
+        {% trans "Varian MPC daily QA. States are the engine's statistical states and trend alerts; threshold lines on charts are Varian machine thresholds. Per-leaf MLC detail lives in the bank view." %}
+      </p>
     </div>
 
     {% for machine in machines %}
       <h3>{{ machine.name }}</h3>
-      <table class="table table-condensed table-hover" style="max-width: 900px;">
-        <thead>
-          <tr>
-            <th>{% trans "Series" %}</th>
-            <th>{% trans "Tier" %}</th>
-            <th>{% trans "Points" %}</th>
-            <th>{% trans "Last reading" %}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for s in machine.series %}
+      {% for group in machine.energies %}
+        <h4 class="text-muted" style="margin-bottom: 4px;">{{ group.energy }}</h4>
+        <table class="table table-condensed table-hover" style="max-width: 1000px;">
+          <thead>
             <tr>
-              <td><a href="{% url 'spc:series-chart' s.pk %}">{{ s.name }}</a></td>
-              <td>{{ s.tier }}</td>
-              <td>{{ s.n_points }}</td>
-              <td>{{ s.last_point|date:"Y-m-d"|default_if_none:"—" }}</td>
+              <th>{% trans "Series" %}</th>
+              <th>{% trans "State" %}</th>
+              <th>{% trans "Trend alert" %}</th>
+              <th>{% trans "Centre" %}</th>
+              <th>{% trans "σ" %}</th>
+              <th>{% trans "Points" %}</th>
+              <th>{% trans "Last reading" %}</th>
+              <th>{% trans "Chart" %}</th>
             </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {% for s in group.series %}
+              <tr>
+                <td><a href="{% url 'spc:series-chart' s.pk %}?machine_thresholds=1">{{ s.name }}</a></td>
+                <td>
+                  {% if s.display_status == "insufficient" %}
+                    <span class="text-muted">{% trans "insufficient" %}</span>
+                  {% elif s.display_status == "no_signal" %}
+                    <span class="text-muted">{% trans "no signal" %}</span>
+                  {% elif s.display_status == "action" %}
+                    <span class="label label-danger">{{ s.display_status }}</span>
+                  {% elif s.display_status == "warn" %}
+                    <span class="label label-warning">{{ s.display_status }}</span>
+                  {% else %}
+                    <span class="label label-success">{{ s.display_status }}</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if s.forecast_state == "red" %}
+                    <span title="{% trans "forecast crosses a machine threshold soon" %}">▲ trend alert (high)</span>
+                  {% elif s.forecast_state == "amber" %}
+                    <span title="{% trans "forecast trends towards a machine threshold" %}">△ trend alert (medium)</span>
+                  {% else %}
+                    <span class="text-muted">○</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if s.display_status == "insufficient" %}
+                    —
+                  {% else %}
+                    {{ s.seg_centre|floatformat:4 }}
+                  {% endif %}
+                </td>
+                <td>
+                  {% if s.display_status != "insufficient" %}{{ s.seg_sigma|floatformat:4 }}{% endif %}
+                </td>
+                <td>{{ s.seg_n|default_if_none:"—" }}</td>
+                <td>{{ s.last_point|date:"Y-m-d"|default_if_none:"—" }}</td>
+                <td>
+                  <a class="btn btn-xs btn-default"
+                     href="{% url 'spc:series-chart' s.pk %}?machine_thresholds=1">{% trans "chart" %}</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% endfor %}
     {% empty %}
       <p class="text-muted">{% trans "No MPC series tracked." %}</p>
     {% endfor %}

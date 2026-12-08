@@ -30,6 +30,10 @@
           <input type="checkbox" name="thresholds" value="1" {% if show_thresholds %}checked{% endif %}>
           {% trans "myQA tolerance/action lines" %}
         </label>
+        <label class="checkbox-inline">
+          <input type="checkbox" name="machine_thresholds" value="1" {% if machine_thresholds %}checked{% endif %}>
+          {% trans "machine threshold lines (MPC)" %}
+        </label>
         <button type="submit" class="btn btn-default btn-sm" style="margin-left: 8px;">{% trans "Apply" %}</button>
         <a class="btn btn-link btn-sm" href="{% url 'spc:series-chart' series.pk %}">{% trans "Reset" %}</a>
       </form>

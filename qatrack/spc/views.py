@@ -14,6 +14,7 @@ Homepage iframe tab stays possible without weakening the site-wide DENY.
 
 import csv
 import datetime
+import hashlib
 import io
 import re
 import statistics
@@ -367,13 +368,21 @@ def _machine_board(series_rows, statuses):
     return board
 
 
-#: the dashboard's assembled context (cards + boards + matrices) cached in
-#: the shared cache — the clinical derivations cost ~40 s over the 7k-series
-#: clinical lane, far beyond an interactive landing page (task 2.13
-#: measurement). The entry carries the enabled-series count so a registry
-#: sync invalidates it mid-TTL; ``?fresh=1`` forces a rebuild.
+#: per-surface context caches (task 2.13 measurement + the caching
+#: directive): every assembled page payload goes through the shared cache
+#: with the enabled-series count bound into the entry so a registry sync
+#: invalidates it mid-TTL; ``?fresh=1`` forces a rebuild everywhere. TTLs
+#: reflect how fresh a physicist expects each surface to be.
 DASHBOARD_CACHE_KEY = "spc_dashboard_context"
 DASHBOARD_CACHE_TTL = 60 * 10
+MPC_CACHE_KEY = "spc_mpc_context"
+MPC_CACHE_TTL = 60 * 10
+REVIEW_CACHE_KEY = "spc_review_context"
+REVIEW_CACHE_TTL = 60 * 10
+UNIT_BOARD_CACHE_KEY = "spc_unit_board_context"
+UNIT_BOARD_CACHE_TTL = 60 * 10
+LOOKUP_CACHE_KEY = "spc_lookup_results"
+LOOKUP_CACHE_TTL = 60 * 10
 
 
 @login_required
@@ -578,6 +587,12 @@ def unit_board(request, pk):
             "unit", "test"
         )
     )
+    total = models.SpcSeries.objects.filter(enabled=True).count()
+    key = f"{UNIT_BOARD_CACHE_KEY}:{unit.pk}:{unit.name}"
+    cached = None if request.GET.get("fresh") else cache.get(key)
+    if cached is not None and cached[0] == total:
+        return render(request, "spc/unit_board.html", cached[1])
+
     mpc_pks = set(lane_series_pks("mpc"))
     clinical = [s for s in series if s.pk not in mpc_pks]
     mpc = [s for s in series if s.pk in mpc_pks]
@@ -589,50 +604,60 @@ def unit_board(request, pk):
     common = common_mode(clinical_levels)
     agreement_row = agreement(clinical_levels, mpc_levels)
 
-    return render(
-        request,
-        "spc/unit_board.html",
-        {
-            "unit": unit,
-            "rows": rows,
-            "common": common,
-            "agreement": agreement_row,
-            "n_mpc": len(mpc),
-            "n_clinical": len(clinical),
-        },
-    )
+    context = {
+        "unit": unit,
+        "rows": rows,
+        "common": common,
+        "agreement": agreement_row,
+        "n_mpc": len(mpc),
+        "n_clinical": len(clinical),
+    }
+    cache.set(key, (total, context), UNIT_BOARD_CACHE_TTL)
+    return render(request, "spc/unit_board.html", context)
 
 
 @login_required
 @xframe_options_sameorigin
 def mpc_board(request):
-    """MPC beam-check board skeleton (nav target for task 2.12; task 3.1
-    enriches it into the machine × energy board with threshold reference
-    lines). Lists only MPC-lane series, grouped by machine."""
+    """MPC beam-check board (task 3.1): the MPC-lane scope grouped by
+    machine and energy with the engine's full capability — statistical
+    state, trend alert, segment centre, point count, last reading — and
+    chart links carrying Varian machine-threshold reference lines (labelled
+    as machine thresholds, never as clinical limits). Per-leaf MLC series
+    are derived series; the bank view (task 3.2) owns them, so the board
+    stays a short table instead of hundreds of rows."""
     if not user_can_view_charts(request.user):
         return HttpResponseForbidden("SPC chart access required.")
 
+    total = models.SpcSeries.objects.filter(enabled=True).count()
+    cached = None if request.GET.get("fresh") else cache.get(MPC_CACHE_KEY)
+    if cached is not None and cached[0] == total:
+        return render(request, "spc/mpc.html", cached[1])
+
     rows = list(
-        models.SpcSeries.objects.filter(enabled=True, pk__in=lane_series_pks("mpc"))
-        .filter(scope.hidden_units_q())
-        .select_related("unit")
-        .annotate(
-            last_point=Max("points__work_completed"),
-            n_points=Count("points", filter=Q(points__filtered=False)),
-        )
-        .order_by("unit__name", "name")
+        _overview_queryset(lane="mpc")
+        .exclude(derived_kind=models.SpcSeries.KIND_BANK_RESIDUAL)
+        .exclude(derived_kind=models.SpcSeries.KIND_DEVIATION)
+        .annotate(last_point=Max("points__work_completed"))
+        .order_by("unit__name", "energy", "name")
     )
-    by_machine = defaultdict(list)
+    machines = defaultdict(lambda: defaultdict(list))
     for row in rows:
-        by_machine[row.unit.name].append(row)
-    machines = [
-        {"name": name, "series": series} for name, series in sorted(by_machine.items())
+        energy = (row.energy or "").strip().upper() or "—"
+        machines[row.unit.name][energy].append(row)
+    machine_groups = [
+        {
+            "name": name,
+            "energies": [
+                {"energy": energy, "series": series}
+                for energy, series in sorted(energies.items())
+            ],
+        }
+        for name, energies in sorted(machines.items())
     ]
-    return render(
-        request,
-        "spc/mpc.html",
-        {"machines": machines, "n_series": len(rows)},
-    )
+    context = {"machines": machine_groups, "n_series": len(rows)}
+    cache.set(MPC_CACHE_KEY, (total, context), MPC_CACHE_TTL)
+    return render(request, "spc/mpc.html", context)
 
 
 @login_required
@@ -654,45 +679,59 @@ def lookup(request):
     date_from = request.GET.get("from") or ""
     date_to = request.GET.get("to") or ""
 
-    qs = models.SpcSeries.objects.filter(enabled=True).select_related("unit", "test")
-    if unit:
-        qs = qs.filter(unit__pk=unit)
-    if name:
-        qs = qs.filter(name__icontains=name)
-    if tier:
-        qs = qs.filter(tier=tier)
-
-    slug_areas = area_map()
-    rows = list(
-        qs.annotate(last_point=Max("points__work_completed")).order_by(
-            "unit__name", "name"
-        )[:500]
-    )
-    results = []
-    for row in rows:
-        row_area = slug_areas.get(row.slug, "unassigned")
-        if area and row_area != area:
-            continue
-        if date_from or date_to:
-            if row.last_point is None:
-                continue
-            last = timezone.localdate(row.last_point)
-            if date_from and last < _parse_date(date_from):
-                continue
-            if date_to and last > _parse_date(date_to):
-                continue
-        results.append(
-            {
-                "pk": row.pk,
-                "unit": row.unit.name,
-                "name": row.name,
-                "tier": row.tier,
-                "area": row_area,
-                "last_point": row.last_point,
-            }
+    # the results payload (rows + truncation flag + area choices) is cached
+    # against the enabled-series total — a registry sync invalidates it
+    # mid-TTL and ``?fresh=1`` forces a rebuild
+    total = models.SpcSeries.objects.filter(enabled=True).count()
+    params = f"{unit}|{name}|{area}|{tier}|{date_from}|{date_to}"
+    key = f"{LOOKUP_CACHE_KEY}:{hashlib.sha1(params.encode()).hexdigest()}"
+    cached = None if request.GET.get("fresh") else cache.get(key)
+    if cached is not None and cached[0] == total:
+        results, truncated, areas = cached[1], cached[2], cached[3]
+    else:
+        qs = models.SpcSeries.objects.filter(enabled=True).select_related(
+            "unit", "test"
         )
+        if unit:
+            qs = qs.filter(unit__pk=unit)
+        if name:
+            qs = qs.filter(name__icontains=name)
+        if tier:
+            qs = qs.filter(tier=tier)
 
-    areas = sorted({*slug_areas.values(), "unassigned"})
+        slug_areas = area_map()
+        rows = list(
+            qs.annotate(last_point=Max("points__work_completed")).order_by(
+                "unit__name", "name"
+            )[:500]
+        )
+        results = []
+        for row in rows:
+            row_area = slug_areas.get(row.slug, "unassigned")
+            if area and row_area != area:
+                continue
+            if date_from or date_to:
+                if row.last_point is None:
+                    continue
+                last = timezone.localdate(row.last_point)
+                if date_from and last < _parse_date(date_from):
+                    continue
+                if date_to and last > _parse_date(date_to):
+                    continue
+            results.append(
+                {
+                    "pk": row.pk,
+                    "unit": row.unit.name,
+                    "name": row.name,
+                    "tier": row.tier,
+                    "area": row_area,
+                    "last_point": row.last_point,
+                }
+            )
+        truncated = len(results) >= 500
+        areas = sorted({*slug_areas.values(), "unassigned"})
+        cache.set(key, (total, results, truncated, areas), LOOKUP_CACHE_TTL)
+
     context = {
         "results": results,
         "units": models.SpcSeries.objects.filter(enabled=True)
@@ -707,7 +746,7 @@ def lookup(request):
         "tier": tier,
         "date_from": date_from,
         "date_to": date_to,
-        "truncated": len(results) >= 500,
+        "truncated": truncated,
     }
     return render(request, "spc/lookup.html", context)
 
@@ -823,15 +862,34 @@ def series_chart(request, pk):
         if last_date
         else None
     )
-    png_uri = charting.png_data_uri(
-        charting.series_chart_png(
-            series,
-            events=event_dates,
-            band=band,
-            overlay=_overlay_rows(series, request),
-            thresholds=_threshold_lines(series, request),
-        )
+    # the rendered PNG is deterministic in (stored data, params): key on the
+    # newest point, segment tail, confirmed events and forecast as-of so any
+    # engine change re-renders; params ride in the key (task 2.8/3.1
+    # overlays) — a repeat chart view costs a cache hit instead of a render
+    newest_point = series.points.order_by("-id").values_list("id", flat=True).first()
+    seg_tail = series.segments.order_by("-pk").values_list("pk", "id").first()
+    event_tail = models.SpcEvent.objects.filter(
+        affected_series=series, status=models.SpcEvent.STATUS_CONFIRMED
+    ).aggregate(n=Count("id"), top=Max("id"))
+    chart_key = (
+        f"spc_chart_uri:{series.pk}:{newest_point}:{seg_tail[0] if seg_tail else 0}:"
+        f"{event_tail['n']}:{event_tail['top']}:"
+        f"{forecast_row.as_of.isoformat() if forecast_row else 'none'}:"
+        f"o={request.GET.get('overlay', '')};t={request.GET.get('thresholds', '')};"
+        f"m={request.GET.get('machine_thresholds', '')}"
     )
+    png_uri = cache.get(chart_key)
+    if png_uri is None:
+        png_uri = charting.png_data_uri(
+            charting.series_chart_png(
+                series,
+                events=event_dates,
+                band=band,
+                overlay=_overlay_rows(series, request),
+                thresholds=_threshold_lines(series, request),
+            )
+        )
+        cache.set(chart_key, png_uri, 60 * 60 * 12)
 
     candidates = list(
         models.SpcEvent.objects.filter(
@@ -859,14 +917,25 @@ def series_chart(request, pk):
         "metric_tier": scope.metric_tier(series.metric_family, series.test.name),
         "overlay_series": overlay_series,
         "show_thresholds": bool(request.GET.get("thresholds")),
+        "machine_thresholds": bool(request.GET.get("machine_thresholds")),
         "companion_series": _companion_series(series),
     }
     return render(request, "spc/series_chart.html", context)
 
 
 def _threshold_lines(series, request):
-    """Labelled myQA tolerance/action lines when ``?thresholds=1`` (2.8)."""
-    if not request.GET.get("thresholds") or series.test_id is None:
+    """Reference lines for the series chart (tasks 2.8 / 3.1).
+
+    ``?thresholds=1`` draws the (unit, test) UTI band as labelled myQA
+    tolerance/action lines. ``?machine_thresholds=1`` draws the SAME stored
+    band but labels it a machine threshold — the MPC board's vendor limits
+    must never read as clinical action limits (spc-mpc-board spec).
+    """
+    myqa = request.GET.get("thresholds")
+    machine = request.GET.get("machine_thresholds")
+    if not myqa and not machine:
+        return []
+    if series.test_id is None:
         return []
     uti = (
         qa_models.UnitTestInfo.objects.filter(unit=series.unit, test=series.test)
@@ -876,13 +945,22 @@ def _threshold_lines(series, request):
     tol = uti.tolerance if uti else None
     if tol is None:
         return []
+    if machine:
+        specs = (
+            ("act_low", "machine threshold ↓", "#7f7f7f"),
+            ("tol_low", "machine threshold ↓", "#7f7f7f"),
+            ("tol_high", "machine threshold ↑", "#7f7f7f"),
+            ("act_high", "machine threshold ↑", "#7f7f7f"),
+        )
+    else:
+        specs = (
+            ("act_low", "action ↓", "#d62728"),
+            ("tol_low", "tolerance ↓", "#9467bd"),
+            ("tol_high", "tolerance ↑", "#9467bd"),
+            ("act_high", "action ↑", "#d62728"),
+        )
     lines = []
-    for attr, label, color in (
-        ("act_low", "action ↓", "#d62728"),
-        ("tol_low", "tolerance ↓", "#9467bd"),
-        ("tol_high", "tolerance ↑", "#9467bd"),
-        ("act_high", "action ↑", "#d62728"),
-    ):
+    for attr, label, color in specs:
         value = getattr(tol, attr, None)
         if value is not None:
             lines.append(
@@ -995,14 +1073,27 @@ def weekly_review(request, class_slug=None):
                 )
                 dismissed += 1
         messages.success(request, "Dismissed %d candidate(s)." % dismissed)
+        # the dismissed candidates must not reappear from a cached context
+        for scope in ("all", *(c.slug for c in classes)):
+            cache.delete(f"{REVIEW_CACHE_KEY}:{scope}")
         if cls is not None:
             return redirect("spc:review-class", class_slug=cls.slug)
         return redirect("spc:review")
 
-    # same context the Mon 06:30 snapshot renders (services/review_snapshot)
-    context = review_snapshot_service.review_context(
-        cls.unit_types if cls is not None else None
-    )
+    # same context the Mon 06:30 snapshot renders (services/review_snapshot),
+    # cached per class scope like every other assembled surface (10 min TTL,
+    # count-validated, ?fresh=1 forces a rebuild)
+    scope = cls.slug if cls is not None else "all"
+    total = models.SpcSeries.objects.filter(enabled=True).count()
+    key = f"{REVIEW_CACHE_KEY}:{scope}"
+    cached = None if request.GET.get("fresh") else cache.get(key)
+    if cached is not None and cached[0] == total:
+        context = cached[1]
+    else:
+        context = review_snapshot_service.review_context(
+            cls.unit_types if cls is not None else None
+        )
+        cache.set(key, (total, context), REVIEW_CACHE_TTL)
     context["class_slug"] = cls.slug if cls is not None else "all"
     context["class_tabs"] = [(c.slug, c.label) for c in classes] + [("all", "All")]
     return render(request, "spc/review.html", context)

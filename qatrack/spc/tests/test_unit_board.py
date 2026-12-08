@@ -79,13 +79,21 @@ class TestUnitBoard(TestCase):
         )
 
     def setUp(self):
-        cache.delete("spc_lane_series_pks:clinical")
-        cache.delete("spc_lane_series_pks:mpc")
+        for key in (
+            "spc_lane_series_pks:clinical",
+            "spc_lane_series_pks:mpc",
+            "spc_unit_board_context:%d:%s" % (self.unit.pk, self.unit.name),
+        ):
+            cache.delete(key)
         self.client.force_login(self.user)
 
     def tearDown(self):
-        cache.delete("spc_lane_series_pks:clinical")
-        cache.delete("spc_lane_series_pks:mpc")
+        for key in (
+            "spc_lane_series_pks:clinical",
+            "spc_lane_series_pks:mpc",
+            "spc_unit_board_context:%d:%s" % (self.unit.pk, self.unit.name),
+        ):
+            cache.delete(key)
 
     def _get(self):
         response = self.client.get(
@@ -172,13 +180,21 @@ class TestUnitBoardAgreement(TestCase):
         )
 
     def setUp(self):
-        cache.delete("spc_lane_series_pks:clinical")
-        cache.delete("spc_lane_series_pks:mpc")
+        for key in (
+            "spc_lane_series_pks:clinical",
+            "spc_lane_series_pks:mpc",
+            "spc_unit_board_context:%d:%s" % (self.unit.pk, self.unit.name),
+        ):
+            cache.delete(key)
         self.client.force_login(self.user)
 
     def tearDown(self):
-        cache.delete("spc_lane_series_pks:clinical")
-        cache.delete("spc_lane_series_pks:mpc")
+        for key in (
+            "spc_lane_series_pks:clinical",
+            "spc_lane_series_pks:mpc",
+            "spc_unit_board_context:%d:%s" % (self.unit.pk, self.unit.name),
+        ):
+            cache.delete(key)
 
     def test_agreement_row_rendered(self):
         response = self.client.get(
