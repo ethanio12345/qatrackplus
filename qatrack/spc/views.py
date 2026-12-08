@@ -12,7 +12,9 @@ All SPC views set ``X-Frame-Options: SAMEORIGIN`` (task 6.1c) so a future
 Homepage iframe tab stays possible without weakening the site-wide DENY.
 """
 
+import csv
 import datetime
+import io
 import re
 import statistics
 
@@ -35,7 +37,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.http import Http404, HttpResponseForbidden
+from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.clickjacking import xframe_options_sameorigin
@@ -49,6 +51,7 @@ from qatrack.spc.services import events as events_service
 from qatrack.spc.services import review_snapshot as review_snapshot_service
 from qatrack.spc.services.catalog import catalog_rows
 from qatrack.spc.services.clinical import clinical_statuses
+from qatrack.spc.services.coverage import area_map
 from qatrack.spc.services.inference import coincidence_scan, local_date
 from qatrack.spc.services.lanes import lane_series_pks
 from qatrack.spc.services.representative import (
@@ -583,6 +586,161 @@ def unit_board(request, pk):
             "n_clinical": len(clinical),
         },
     )
+
+
+@login_required
+@xframe_options_sameorigin
+def lookup(request):
+    """Series lookup (task 2.11): find any tracked series — including
+    retired lists, hidden units and lanes outside the dashboard defaults —
+    by unit, name, scope area, tier or activity period; open its chart;
+    export the underlying readings as CSV. No dashboard hiding applies:
+    this is the completeness surface, so only ``enabled`` filters.
+    """
+    if not user_can_view_charts(request.user):
+        return HttpResponseForbidden("SPC chart access required.")
+
+    from django.db.models import Max
+
+    unit = request.GET.get("unit") or ""
+    name = (request.GET.get("name") or "").strip()
+    area = request.GET.get("area") or ""
+    tier = request.GET.get("tier") or ""
+    date_from = request.GET.get("from") or ""
+    date_to = request.GET.get("to") or ""
+
+    qs = models.SpcSeries.objects.filter(enabled=True).select_related("unit", "test")
+    if unit:
+        qs = qs.filter(unit__pk=unit)
+    if name:
+        qs = qs.filter(name__icontains=name)
+    if tier:
+        qs = qs.filter(tier=tier)
+
+    slug_areas = area_map()
+    rows = list(
+        qs.annotate(last_point=Max("points__work_completed")).order_by(
+            "unit__name", "name"
+        )[:500]
+    )
+    results = []
+    for row in rows:
+        row_area = slug_areas.get(row.slug, "unassigned")
+        if area and row_area != area:
+            continue
+        if date_from or date_to:
+            if row.last_point is None:
+                continue
+            last = timezone.localdate(row.last_point)
+            if date_from and last < _parse_date(date_from):
+                continue
+            if date_to and last > _parse_date(date_to):
+                continue
+        results.append(
+            {
+                "pk": row.pk,
+                "unit": row.unit.name,
+                "name": row.name,
+                "tier": row.tier,
+                "area": row_area,
+                "last_point": row.last_point,
+            }
+        )
+
+    areas = sorted({*slug_areas.values(), "unassigned"})
+    context = {
+        "results": results,
+        "units": models.SpcSeries.objects.filter(enabled=True)
+        .values_list("unit__pk", "unit__name")
+        .distinct()
+        .order_by("unit__name"),
+        "areas": areas,
+        "tiers": models.SpcSeries.TIERS,
+        "unit": unit,
+        "name": name,
+        "area": area,
+        "tier": tier,
+        "date_from": date_from,
+        "date_to": date_to,
+        "truncated": len(results) >= 500,
+    }
+    return render(request, "spc/lookup.html", context)
+
+
+def _parse_date(value):
+    from django.utils.dateparse import parse_date as dj_parse_date
+
+    parsed = dj_parse_date(value)
+    return (
+        timezone.make_aware(datetime.datetime.combine(parsed, datetime.time.min)).date()
+        if parsed
+        else None
+    )
+
+
+@login_required
+@xframe_options_sameorigin
+def lookup_csv(request, pk):
+    """CSV of a series' readings within ``?from``/``?to`` (full history by
+    default) — the lookup page's export (task 2.11, spec scenario)."""
+    if not user_can_view_charts(request.user):
+        return HttpResponseForbidden("SPC chart access required.")
+    series = get_object_or_404(models.SpcSeries, pk=pk)
+
+    points = series.points.order_by("work_completed", "id")
+    date_from = _parse_date(request.GET.get("from") or "")
+    date_to = _parse_date(request.GET.get("to") or "")
+    if date_from:
+        points = points.filter(
+            work_completed__gte=timezone.make_aware(
+                datetime.datetime.combine(date_from, datetime.time.min)
+            )
+        )
+    if date_to:
+        points = points.filter(
+            work_completed__lte=timezone.make_aware(
+                datetime.datetime.combine(date_to, datetime.time.max)
+            )
+        )
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "series_pk",
+            "unit",
+            "series",
+            "work_completed",
+            "value_raw",
+            "value_clean",
+            "filtered",
+            "filter_reason",
+            "signal_status",
+        ]
+    )
+    signals = {
+        s.point_id: s.status for s in series.signals.all().only("point_id", "status")
+    }
+    for point in points:
+        writer.writerow(
+            [
+                series.pk,
+                series.unit.name,
+                series.name,
+                point.work_completed.isoformat(),
+                point.value_raw,
+                point.value_clean,
+                point.filtered,
+                point.filter_reason,
+                signals.get(point.pk, ""),
+            ]
+        )
+    stamp = timezone.localdate().isoformat()
+    response = HttpResponse(buffer.getvalue(), content_type="text/csv")
+    response["Content-Disposition"] = (
+        f'attachment; filename="spc_series_{series.pk}_{stamp}.csv"'
+    )
+    return response
 
 
 @login_required

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block head_title %}{% trans "SPC — series lookup" %}{% endblock %}
+
+{% block body %}
+<div class="row">
+  <div class="col-md-12">
+    <div class="page-header">
+      <h1>{% trans "SPC — series lookup" %}
+        <small>{% trans "every tracked series — retired lists and hidden units included" %}</small></h1>
+    </div>
+
+    <form class="form-inline" method="get" style="margin-bottom: 12px;">
+      <label class="sr-only" for="id_unit">{% trans "Unit" %}</label>
+      <select name="unit" id="id_unit" class="form-control input-sm">
+        <option value="">{% trans "All units" %}</option>
+        {% for pk, unit_name in units %}
+          <option value="{{ pk }}" {% if unit == pk|stringformat:"s" %}selected{% endif %}>{{ unit_name }}</option>
+        {% endfor %}
+      </select>
+      <label class="sr-only" for="id_name">{% trans "Name" %}</label>
+      <input type="text" name="name" id="id_name" class="form-control input-sm" placeholder="{% trans "series name contains…" %}" value="{{ name }}">
+      <label class="sr-only" for="id_area">{% trans "Area" %}</label>
+      <select name="area" id="id_area" class="form-control input-sm">
+        <option value="">{% trans "All areas" %}</option>
+        {% for a in areas %}
+          <option value="{{ a }}" {% if area == a %}selected{% endif %}>{{ a }}</option>
+        {% endfor %}
+      </select>
+      <label class="sr-only" for="id_tier">{% trans "Tier" %}</label>
+      <select name="tier" id="id_tier" class="form-control input-sm">
+        <option value="">{% trans "All tiers" %}</option>
+        {% for value, label in tiers %}
+          <option value="{{ value }}" {% if tier == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <label class="sr-only" for="id_from">{% trans "Active from" %}</label>
+      <input type="date" name="from" id="id_from" class="form-control input-sm" value="{{ date_from }}">
+      <label class="sr-only" for="id_to">{% trans "to" %}</label>
+      <input type="date" name="to" id="id_to" class="form-control input-sm" value="{{ date_to }}">
+      <button type="submit" class="btn btn-primary btn-sm">{% trans "Search" %}</button>
+      <a class="btn btn-default btn-sm" href="{% url 'spc:lookup' %}">{% trans "Reset" %}</a>
+    </form>
+
+    {% if truncated %}
+      <p class="text-warning">{% trans "Showing the first 500 matches — narrow the filters." %}</p>
+    {% endif %}
+
+    <table class="table table-condensed table-hover">
+      <thead>
+        <tr>
+          <th>{% trans "Unit" %}</th>
+          <th>{% trans "Series" %}</th>
+          <th>{% trans "Area" %}</th>
+          <th>{% trans "Tier" %}</th>
+          <th>{% trans "Last reading" %}</th>
+          <th>{% trans "Chart" %}</th>
+          <th>{% trans "CSV" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in results %}
+          <tr>
+            <td>{{ r.unit }}</td>
+            <td>{{ r.name }}</td>
+            <td><span class="text-muted">{{ r.area }}</span></td>
+            <td>{{ r.tier }}</td>
+            <td>{{ r.last_point|date:"Y-m-d"|default_if_none:"—" }}</td>
+            <td><a class="btn btn-xs btn-default" href="{% url 'spc:series-chart' r.pk %}">{% trans "chart" %}</a></td>
+            <td>
+              <a class="btn btn-xs btn-default"
+                 href="{% url 'spc:lookup-csv' r.pk %}{% if date_from or date_to %}?from={{ date_from }}&amp;to={{ date_to }}{% endif %}">
+                {% trans "export" %}</a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="text-muted">{% trans "No series match the current filters." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
