@@ -111,6 +111,47 @@ def new_instances_queryset(series):
     return qs
 
 
+def newest_held_time(series):
+    """``work_completed`` of the series' newest held point (None when empty)."""
+    return (
+        series.points.order_by("-work_completed")
+        .values_list("work_completed", flat=True)
+        .first()
+    )
+
+
+def catchup_instances_queryset(series, newest_held=None):
+    """Instances of the series' (unit, test) with NO analysis point yet
+    (anti-join on the point FK) — the backdated catch-up path (design D12).
+
+    Sessions imported into QATrack after the watermark passed their date are
+    invisible to the watermark poll forever; this queryset selects every
+    qualifying instance without an SpcPoint regardless of the watermark,
+    bounded above by the series' newest held point. The watermark path owns
+    everything strictly newer than the watermark, and the watermark always
+    equals the newest held point after a successful visit, so the two paths
+    partition the qualifying history exactly. Idempotency is enforced by the
+    ``(series, test_instance)`` unique constraint plus the dedup-first
+    insert, so re-running never creates a second point per instance.
+    """
+    if newest_held is None:
+        newest_held = newest_held_time(series)
+    qs = (
+        qa_models.TestInstance.objects.filter(
+            unit_test_info__unit=series.unit,
+            unit_test_info__test=series.test,
+            value__isnull=False,
+            skipped=False,
+        )
+        .exclude(test_list_instance__isnull=True)
+        .filter(spc_points__isnull=True)
+        .order_by("work_completed", "pk")
+    )
+    if newest_held is not None:
+        qs = qs.filter(work_completed__lte=newest_held)
+    return qs
+
+
 def _physical_range_ok(series, value):
     cfg = series.plausibility or {}
     vmin, vmax = cfg.get("min"), cfg.get("max")
@@ -123,14 +164,36 @@ def _physical_range_ok(series, value):
 
 @transaction.atomic
 def ingest_series(series, limit=None):
-    """Append points for one series; returns {"points": n, "filtered": n, "derived": n}."""
-    stats = {"series": series.slug, "points": 0, "filtered": 0, "derived": 0}
+    """Append points for one series.
+
+    Returns ``{"points", "filtered", "derived", "catchup", "resegmented"}``:
+    ``catchup`` counts points recovered from below the watermark (backdated
+    catch-up), ``resegmented`` is 1 when the merged history was rebuilt in
+    full because the insertion sat inside held history (design D12).
+    """
+    stats = {
+        "series": series.slug,
+        "points": 0,
+        "filtered": 0,
+        "derived": 0,
+        "catchup": 0,
+        "resegmented": 0,
+    }
     if not series.enabled or series.test is None:
         return stats
-    qs = new_instances_queryset(series)
+    newest_held = newest_held_time(series)
+    instances = list(new_instances_queryset(series))
+    # Backdated catch-up (design D12): merge in qualifying instances that
+    # have no point yet even though they sit at/below the newest held point
+    # (late batch imports). One chronological batch keeps the insert and the
+    # downstream evaluation identical for both paths.
+    catchup = list(catchup_instances_queryset(series, newest_held=newest_held))
+    if catchup:
+        seen = {ti.pk for ti in instances}
+        instances.extend(ti for ti in catchup if ti.pk not in seen)
+        instances.sort(key=lambda ti: (ti.work_completed, ti.pk))
     if limit:
-        qs = qs[:limit]
-    instances = list(qs)
+        instances = instances[:limit]
     max_wc = series.last_watermark
     if not instances:
         # Nothing qualifying. Most commonly a series whose data was
@@ -162,11 +225,15 @@ def ingest_series(series, limit=None):
     )
     batch = []  # test_list_instance ids touched, for leaf-residual recomputation
     new_points = []
+    resegment = False  # an insertion landed inside held history
     for ti in instances:
         if max_wc is None or ti.work_completed > max_wc:
             max_wc = ti.work_completed
         if ti.pk in existing:
             continue
+        backdated = newest_held is not None and ti.work_completed <= newest_held
+        resegment = resegment or backdated
+        stats["catchup"] += int(backdated)
         value = ti.value
         ok_range = _physical_range_ok(series, value)
         new_points.append(
@@ -207,11 +274,27 @@ def ingest_series(series, limit=None):
     # whole open slice and re-runs PELT, so calling it on a no-op ingest made
     # every 15-min tick cost ~1.7 s/series across the whole registry.
     if new_points or stats["derived"]:
-        from qatrack.spc.services.recompute import recompute_series_tail
+        from qatrack.spc.services.recompute import (
+            recompute_series,
+            recompute_series_tail,
+        )
 
-        recompute_series_tail(series)
+        if resegment:
+            # The insertion sits inside held history: the tail path would
+            # treat it as an append and leave baselines/segments/signals
+            # stale across the inserted region, so rebuild the merged
+            # history in full (design D12). This stays inside the ingest
+            # transaction — a failure rolls the inserted points back too,
+            # and the next visit retries the catch-up from scratch.
+            recompute_series(series)
+            stats["resegmented"] = 1
+        else:
+            recompute_series_tail(series)
         for derived in series.derived_series.all():
-            recompute_series_tail(derived)
+            if resegment:
+                recompute_series(derived)
+            else:
+                recompute_series_tail(derived)
     return stats
 
 

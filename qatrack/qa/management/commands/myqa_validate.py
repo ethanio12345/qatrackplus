@@ -125,10 +125,70 @@ def _session_fidelity(
                 value_mismatches.append(
                     {"condition": raw_name, "myqa": myqa_val, "qatrack": ti.value}
                 )
-        # Tolerance comparison — only flag if BOTH sides have values
+        # Tolerance comparison. Symmetric conditions compare the high side
+        # (warn -> tol_high, fail -> act_high, percent-scaled when relative).
+        # One-sided conditions (BoundingType = 1) compare the BOUNDED side —
+        # WarnOn against tol_low/tol_high and FailOn against act_low/act_high
+        # for a lower/upper bound — where the stored fields are offsets from
+        # the band reference, so the absolute thresholds are reconstructed by
+        # adding the reference back. A missing band, missing reference or
+        # missing bounded side is a tolerance diff, not a silent skip
+        # (change spc-clinical-boards, task 1.5).
         myqa_warn = info.get("warn")
         myqa_fail = info.get("fail")
-        if myqa_warn is not None and myqa_fail is not None and ti.tolerance is not None:
+        relative = info.get("relative", False)
+        bounding_type = info.get("bounding_type")
+
+        if bounding_type == 1 and relative:
+            # relative one-sided conditions are guarded at import (no_tol,
+            # no band created) — nothing to compare
+            continue
+
+        if bounding_type == 1:
+            if myqa_warn is None or myqa_fail is None:
+                continue
+            tol = ti.tolerance
+            if tol is None or ti.reference is None:
+                tolerance_diffs.append(
+                    {
+                        "condition": raw_name,
+                        "reason": "one-sided band missing (no tolerance/reference)",
+                    }
+                )
+                continue
+            lower = info.get("limit_tendency") == 1
+            qa_warn = tol.tol_low if lower else tol.tol_high
+            qa_fail = tol.act_low if lower else tol.act_high
+            myqa_warn_rounded = round(float(myqa_warn), _VALUE_ROUND)
+            myqa_fail_rounded = round(float(myqa_fail), _VALUE_ROUND)
+            ref = round(float(ti.reference.value), _VALUE_ROUND)
+            if qa_warn is None:
+                tolerance_diffs.append(
+                    {"condition": raw_name, "reason": "bounded tolerance side missing"}
+                )
+            elif round(ref + float(qa_warn), _VALUE_ROUND) != myqa_warn_rounded:
+                tolerance_diffs.append(
+                    {
+                        "condition": raw_name,
+                        "myqa_warn": myqa_warn_rounded,
+                        "qatrack_warn": round(ref + float(qa_warn), _VALUE_ROUND),
+                    }
+                )
+            if qa_fail is None:
+                tolerance_diffs.append(
+                    {"condition": raw_name, "reason": "bounded action side missing"}
+                )
+            elif round(ref + float(qa_fail), _VALUE_ROUND) != myqa_fail_rounded:
+                tolerance_diffs.append(
+                    {
+                        "condition": raw_name,
+                        "myqa_fail": myqa_fail_rounded,
+                        "qatrack_fail": round(ref + float(qa_fail), _VALUE_ROUND),
+                    }
+                )
+        elif (
+            myqa_warn is not None and myqa_fail is not None and ti.tolerance is not None
+        ):
             # The QATrack+ Tolerance was created from myQA values; warn if
             # they've drifted (e.g. admin edited the tolerance).
             myqa_warn_rounded = round(float(myqa_warn), _VALUE_ROUND)
@@ -145,7 +205,6 @@ def _session_fidelity(
             )
             # Engine converts relative (myQA fraction) to percent (QATrack+).
             # Use the same logic: warn*100 if relative.
-            relative = info.get("relative", False)
             scale = 100.0 if relative else 1.0
             if (
                 qa_tol_high is not None

@@ -25,7 +25,7 @@ import math
 import time
 
 from django.conf import settings
-from django.db.models import Max
+from django.db.models import Count, Max
 from django.utils import timezone
 
 from qatrack.qa import models as qa_models
@@ -199,6 +199,44 @@ def _newest_instance_by_series():
     }
 
 
+def _missing_point_pairs():
+    """``{(unit_id, test_id)}`` whose qualifying instances outnumber held points.
+
+    Backdated arrivals never raise a series' newest-instance date, so the
+    watermark prefilter cannot see them (design D12). Detection is a
+    registry-wide COUNT on each side — instance history vs held points —
+    never a per-series correlated anti-join (the >30 min production lesson
+    behind ``_newest_instance_by_series``). A pair in this set has at least
+    one qualifying instance with no analysis point: the catch-up path in
+    ``ingest_series`` owns the precise selection.
+    """
+    instance_counts = {
+        (r["unit_test_info__unit_id"], r["unit_test_info__test_id"]): r["n"]
+        for r in (
+            qa_models.TestInstance.objects.filter(
+                value__isnull=False,
+                skipped=False,
+                unit_test_info__isnull=False,
+                test_list_instance__isnull=False,
+            )
+            .values("unit_test_info__unit_id", "unit_test_info__test_id")
+            .annotate(n=Count("id"))
+        )
+    }
+    point_counts = {}
+    for r in (
+        models.SpcPoint.objects.filter(series__enabled=True, series__test__isnull=False)
+        .values("series__unit_id", "series__test_id")
+        .annotate(n=Count("id"))
+    ):
+        point_counts[(r["series__unit_id"], r["series__test_id"])] = r["n"]
+    return {
+        key
+        for key, n in instance_counts.items()
+        if key in point_counts and n > point_counts[key]
+    }
+
+
 def incremental_pass(budget_until=None, stdout=None):
     """Watermark-polling ingest, newest-touched first.
 
@@ -208,12 +246,16 @@ def incremental_pass(budget_until=None, stdout=None):
     quiet tick sweeps the whole registry in seconds. Never-stamped series
     that already hold points (backfilled, then their instances were
     skipped/emptied — invisible to the instance map) are also visited once
-    for the stamp-from-points path. Each visited ``ingest_series`` appends
-    new points and evaluates via the append path.
+    for the stamp-from-points path. A second aggregate pair detects series
+    whose instance history has outgrown their held points (backdated
+    catch-up due, design D12) — those are visited too, and each visited
+    ``ingest_series`` appends new points and evaluates via the append path
+    (or the full path when the insertion sat inside held history).
     """
     started = time.monotonic()
-    touched = points = filtered = 0
+    touched = points = filtered = resegmented = 0
     latest_by_series = _newest_instance_by_series()
+    missing_pairs = _missing_point_pairs()
     stampable = set(
         models.SpcPoint.objects.filter(
             series__enabled=True, series__last_watermark__isnull=True
@@ -233,6 +275,8 @@ def incremental_pass(budget_until=None, stdout=None):
             due.append(series)
         elif series.last_watermark is None and series.pk in stampable:
             due.append(series)
+        elif (series.unit_id, series.test_id) in missing_pairs:
+            due.append(series)
     for series in due:
         if budget_until is not None and time.monotonic() >= budget_until:
             break
@@ -244,6 +288,7 @@ def incremental_pass(budget_until=None, stdout=None):
         touched += 1
         points += stats["points"]
         filtered += stats["filtered"]
+        resegmented += stats.get("resegmented", 0)
         if stdout is not None and touched % 500 == 0:
             stdout.write(
                 f"  ingested {touched} series (+{points} points, "
@@ -253,6 +298,7 @@ def incremental_pass(budget_until=None, stdout=None):
         "series": touched,
         "points": points,
         "filtered": filtered,
+        "resegmented": resegmented,
         "elapsed": time.monotonic() - started,
     }
 
@@ -278,10 +324,12 @@ def run_nightly(
     if not skip_ingest:
         summary["ingest"] = incremental_pass(budget_until=deadline, stdout=stdout)
         if stdout is not None:
+            reseg = summary["ingest"].get("resegmented", 0)
             stdout.write(
                 f"incremental pass: {summary['ingest']['series']} series, "
-                f"+{summary['ingest']['points']} points, "
-                f"{summary['ingest']['elapsed']:.0f}s"
+                f"+{summary['ingest']['points']} points"
+                + (f", {reseg} re-segmented" if reseg else "")
+                + f", {summary['ingest']['elapsed']:.0f}s"
             )
     if not skip_verify:
         summary["verification"] = verify_slice(

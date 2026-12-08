@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block head_title %}{% trans "SPC — tolerance catalogue" %}{% endblock %}
+
+{% block body %}
+<div class="row">
+  <div class="col-md-12">
+    <div class="page-header">
+      <h1>{% trans "SPC — tolerance catalogue" %}
+        <small>{{ n_rows }} bands · {{ flagged }} flagged</small></h1>
+      <p class="text-muted">{{ guideline_citation }}</p>
+    </div>
+
+    <form class="form-inline" method="get" style="margin-bottom: 12px;">
+      <label class="sr-only" for="id_area">{% trans "Area" %}</label>
+      <select name="area" id="id_area" class="form-control input-sm">
+        <option value="">{% trans "All areas" %}</option>
+        {% for a in areas %}
+          <option value="{{ a }}" {% if area == a %}selected{% endif %}>{{ a }}</option>
+        {% endfor %}
+      </select>
+      <div class="btn-group btn-group-xs" style="margin-left: 12px;">
+        <a class="btn btn-default {% if not flag %}active btn-primary{% endif %}"
+           href="?area={{ area }}">{% trans "All flags" %}</a>
+        {% for f in flag_choices %}
+          <a class="btn btn-default {% if flag == f %}active btn-primary{% endif %}"
+             href="?area={{ area }}&amp;flag={{ f }}">{{ f|capfirst }}</a>
+        {% endfor %}
+      </div>
+    </form>
+
+    <table class="table table-condensed table-striped">
+      <thead>
+        <tr>
+          <th>{% trans "Area" %}</th>
+          <th>{% trans "Unit" %}</th>
+          <th>{% trans "Test" %}</th>
+          <th>{% trans "Type" %}</th>
+          <th>{% trans "Tolerance (low / high)" %}</th>
+          <th>{% trans "Action (low / high)" %}</th>
+          <th>{% trans "Reference" %}</th>
+          <th>{% trans "Source" %}</th>
+          <th>{% trans "MPPG 8.b reference" %}</th>
+          <th>{% trans "Flags" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ r.area }}</td>
+          <td>{{ r.unit_name }}</td>
+          <td title="{{ r.test_slug }}">{{ r.test_name }}</td>
+          <td>{{ r.tol_type|default:"—" }}</td>
+          <td>
+            {% if r.tol_low is not None %}{{ r.tol_low }}{% else %}—{% endif %}
+            /
+            {% if r.tol_high is not None %}{{ r.tol_high }}{% else %}—{% endif %}
+          </td>
+          <td>
+            {% if r.act_low is not None %}{{ r.act_low }}{% else %}—{% endif %}
+            /
+            {% if r.act_high is not None %}{{ r.act_high }}{% else %}—{% endif %}
+          </td>
+          <td>{% if r.reference is not None %}{{ r.reference }}{% else %}—{% endif %}</td>
+          <td>{{ r.source }}</td>
+          <td>
+            {% if r.guideline %}
+              {{ r.guideline.tolerance }}{{ r.guideline.unit }} / {{ r.guideline.action }}{{ r.guideline.unit }}
+              <small class="text-muted" title="{{ r.guideline.citation }}">{{ r.guideline.label }}</small>
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            {% if r.flags.missing %}<span class="label label-danger">{% trans "missing" %}</span>{% endif %}
+            {% if r.flags.zero_width %}<span class="label label-danger">{% trans "zero-width" %}</span>{% endif %}
+            {% if r.flags.one_sided %}<span class="label label-info">{% trans "one-sided" %}</span>{% endif %}
+            {% if r.peer_mismatch %}<span class="label label-warning">{% trans "peer mismatch" %}</span>{% endif %}
+            {% if r.type_mismatch %}<span class="label label-warning">{% trans "type mismatch" %}</span>{% endif %}
+            {% if r.flags.missing or r.flags.zero_width or r.flags.one_sided or r.peer_mismatch or r.type_mismatch %}
+            {% else %}<span class="text-muted">ok</span>{% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="10" class="text-muted">{% trans "No tracked clinical tests in scope." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

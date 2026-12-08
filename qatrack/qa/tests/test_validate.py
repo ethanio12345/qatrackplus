@@ -246,3 +246,200 @@ class TestMyqaValidate(TestCase):
             )
         # Should run without error
         assert "Summary" in out.getvalue()
+
+
+class TestSessionFidelityOneSided(TestCase):
+    """One-sided threshold comparison in _session_fidelity (task 1.5): the
+    bounded side is compared (WarnOn against tol_low/tol_high, FailOn against
+    act_low/act_high); a missing or disagreeing band is a tolerance diff, and
+    symmetric conditions behave exactly as before."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+
+        from qatrack.myqa_import import _get_or_create_tolerance
+        from qatrack.qa import models
+        from qatrack.qa.tests import utils
+
+        self.user = User.objects.create(username="validator", password="x")
+        self.models = models
+        self.utils = utils
+        self.tol_factory = _get_or_create_tolerance
+
+        self.test_list = models.TestList.objects.create(
+            name="Whatever",
+            slug="whatever",
+            created_by=self.user,
+            modified_by=self.user,
+        )
+        self.test = utils.create_test(name="gamma_pass_rate")
+        utils.create_test_list_membership(self.test_list, self.test)
+        self.unit = utils.create_unit(number=1)
+        self.utc = utils.create_unit_test_collection(
+            unit=self.unit, test_collection=self.test_list
+        )
+        self.tli = utils.create_test_list_instance(unit_test_collection=self.utc)
+
+    def _setup_ti(self, tol, ref_value):
+        uti = self.models.UnitTestInfo.objects.get(unit=self.unit, test=self.test)
+        ti = self.utils.create_test_instance(
+            self.tli,
+            unit_test_info=uti,
+            value=83.9,
+            status=self.utils.create_status(),
+        )
+        ti.tolerance = tol
+        ti.reference = self.models.Reference.objects.create(
+            type="absolute",
+            value=ref_value,
+            name="ref",
+            created_by=self.user,
+            modified_by=self.user,
+        )
+        ti.save()
+        return ti
+
+    def _fidelity(self, info):
+        from unittest import mock
+
+        from qatrack.qa.management.commands.myqa_validate import _session_fidelity
+
+        with mock.patch(
+            "qatrack.qa.management.commands.myqa_validate.extract_all_types",
+            return_value={"Gamma Pass Rate": info},
+        ):
+            return _session_fidelity(
+                mock.MagicMock(),
+                "Whatever",
+                {"task_execution_id": "exec-1"},
+                {},
+                self.tli,
+            )
+
+    def _lower_bound_info(self, warn=0.95, fail=0.9):
+        return {
+            "value": 83.9,
+            "state": 40,
+            "expected": None,
+            "warn": warn,
+            "fail": fail,
+            "relative": False,
+            "bounding_type": 1,
+            "limit_tendency": 1,
+        }
+
+    def test_one_sided_match_is_quiet(self):
+        """A one-sided band agreeing with myQA on the bounded side -> no diff."""
+        tol = self.tol_factory(
+            0.95, 0.9, False, self.user, bounding_type=1, limit_tendency=1
+        )
+        # no Expected -> the band's reference is WarnOn 0.95 (tol_low 0.0)
+        self._setup_ti(tol, 0.95)
+        result = self._fidelity(self._lower_bound_info())
+        assert result["tolerance_diffs"] == []
+        assert result["conditions_match"] is True
+
+    def test_one_sided_fail_drift_detected(self):
+        """FailOn drifting in myQA is reported against the bounded action side."""
+        tol = self.tol_factory(
+            0.95, 0.9, False, self.user, bounding_type=1, limit_tendency=1
+        )
+        self._setup_ti(tol, 0.95)
+        result = self._fidelity(self._lower_bound_info(fail=0.89))
+        diffs = result["tolerance_diffs"]
+        assert len(diffs) == 1
+        assert diffs[0]["myqa_fail"] == 0.89
+        assert diffs[0]["qatrack_fail"] == 0.9
+
+    def test_one_sided_warn_drift_detected(self):
+        tol = self.tol_factory(
+            0.95, 0.9, False, self.user, bounding_type=1, limit_tendency=1
+        )
+        self._setup_ti(tol, 0.95)
+        result = self._fidelity(self._lower_bound_info(warn=0.94))
+        diffs = result["tolerance_diffs"]
+        assert len(diffs) == 1
+        assert diffs[0]["myqa_warn"] == 0.94
+        assert diffs[0]["qatrack_warn"] == 0.95
+
+    def test_missing_bounded_side_is_a_diff(self):
+        """A symmetric band stored on a one-sided condition (open side None on
+        the wrong axis) is reported, not silently skipped."""
+        # give the condition a band whose LOW side is missing (upper-shaped)
+        tol = self.tol_factory(
+            1.0, 2.0, False, self.user, bounding_type=1, limit_tendency=2
+        )
+        self._setup_ti(tol, 1.0)
+        result = self._fidelity(self._lower_bound_info())
+        diffs = result["tolerance_diffs"]
+        assert any(d.get("reason") == "bounded tolerance side missing" for d in diffs)
+        assert any(d.get("reason") == "bounded action side missing" for d in diffs)
+
+    def test_missing_band_or_reference_is_a_diff(self):
+        tol = self.tol_factory(
+            0.95, 0.9, False, self.user, bounding_type=1, limit_tendency=1
+        )
+        ti = self._setup_ti(tol, 0.9)
+        ti.tolerance = None
+        ti.save()
+        result = self._fidelity(self._lower_bound_info())
+        assert any(
+            d.get("reason", "").startswith("one-sided band missing")
+            for d in result["tolerance_diffs"]
+        )
+
+    def test_upper_bound_match_and_mismatch(self):
+        tol = self.tol_factory(
+            1.0, 2.0, False, self.user, bounding_type=1, limit_tendency=2
+        )
+        self._setup_ti(tol, 1.0)  # no Expected -> reference = WarnOn 1.0
+        info = {
+            "value": 1.4,
+            "state": 40,
+            "expected": None,
+            "warn": 1.0,
+            "fail": 2.0,
+            "relative": False,
+            "bounding_type": 1,
+            "limit_tendency": 2,
+        }
+        assert self._fidelity(info)["tolerance_diffs"] == []
+        info["fail"] = 2.2
+        diffs = self._fidelity(info)["tolerance_diffs"]
+        assert len(diffs) == 1
+        assert diffs[0]["myqa_fail"] == 2.2
+        assert diffs[0]["qatrack_fail"] == 2.0
+
+    def test_symmetric_comparison_unchanged(self):
+        """Without BoundingType the high-side comparison behaves as before."""
+        tol = self.tol_factory(1.5, 2.5, False, self.user)  # symmetric absolute
+        self._setup_ti(tol, 100.0)
+        info = {
+            "value": 101.0,
+            "state": 40,
+            "expected": 100.0,
+            "warn": 1.5,
+            "fail": 2.5,
+            "relative": False,
+        }
+        assert self._fidelity(info)["tolerance_diffs"] == []
+        info["fail"] = 3.0
+        diffs = self._fidelity(info)["tolerance_diffs"]
+        assert len(diffs) == 1
+        assert diffs[0]["myqa_fail"] == 3.0
+        assert diffs[0]["qatrack_fail"] == 2.5
+
+    def test_relative_one_sided_skipped(self):
+        """Relative one-sided conditions carry no band by design -> skipped."""
+        info = {
+            "value": 50.0,
+            "state": 40,
+            "expected": None,
+            "warn": 0.95,
+            "fail": 0.9,
+            "relative": True,
+            "bounding_type": 1,
+            "limit_tendency": 1,
+        }
+        result = self._fidelity(info)
+        assert result["tolerance_diffs"] == []

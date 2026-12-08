@@ -20,6 +20,7 @@ import numpy as np
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db.models import (
     BooleanField,
@@ -41,9 +42,11 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 
 from qatrack.spc import charting, models, scope
 from qatrack.spc.engine import forecast as fc_engine
+from qatrack.spc.reference import load_reference, reference_for
 from qatrack.spc.scope import load_dashboard_config
 from qatrack.spc.services import events as events_service
 from qatrack.spc.services import review_snapshot as review_snapshot_service
+from qatrack.spc.services.catalog import catalog_rows
 from qatrack.spc.services.inference import coincidence_scan, local_date
 
 #: groups allowed to confirm/reject events when SPC_REVIEW_GROUPS is unset
@@ -648,3 +651,65 @@ def event_confirm(request, pk):
         "service_labels": sorted(events_service.SERVICE_TYPE_BY_LABEL),
     }
     return render(request, "spc/event_confirm.html", context)
+
+
+CATALOG_CACHE_KEY = "spc_tolerance_catalog"
+#: the cold build replays the scope resolution (~30 s) — cache it process-
+#: wide in the shared DatabaseCache and refresh it nightly (design D6)
+CATALOG_CACHE_TTL = 60 * 60 * 12
+
+FLAG_CHOICES = (
+    "missing",
+    "zero_width",
+    "one_sided",
+    "peer_mismatch",
+    "type_mismatch",
+)
+
+
+@login_required
+@xframe_options_sameorigin
+def tolerances(request):
+    """Tolerance catalogue (task 1.10, design D6): every tracked clinical
+    test x unit with the tolerance/action band in force, its type, source,
+    integrity flags and the MPPG 8.b guideline reference column."""
+    if not user_can_view_charts(request.user):
+        return HttpResponseForbidden("SPC chart access required.")
+
+    rows = cache.get(CATALOG_CACHE_KEY)
+    if rows is None:
+        rows = catalog_rows()
+        cache.set(CATALOG_CACHE_KEY, rows, CATALOG_CACHE_TTL)
+
+    rows = [dict(row) for row in rows]
+    for row in rows:
+        row["guideline"] = reference_for(row["test_slug"], row["test_name"])
+
+    area = request.GET.get("area") or ""
+    flag = request.GET.get("flag") or ""
+    if area:
+        rows = [r for r in rows if r["area"] == area]
+    if flag in FLAG_CHOICES:
+        rows = [r for r in rows if r["flags"].get(flag) or r.get(flag)]
+
+    # keep the area picker complete even when filtered
+    all_areas = sorted({r["area"] for r in cache.get(CATALOG_CACHE_KEY) or rows})
+    flagged = sum(
+        1
+        for r in rows
+        if any(r["flags"].values()) or r["peer_mismatch"] or r["type_mismatch"]
+    )
+    return render(
+        request,
+        "spc/tolerances.html",
+        {
+            "rows": rows,
+            "n_rows": len(rows),
+            "flagged": flagged,
+            "areas": all_areas,
+            "area": area,
+            "flag": flag,
+            "flag_choices": FLAG_CHOICES,
+            "guideline_citation": load_reference()["citation"],
+        },
+    )

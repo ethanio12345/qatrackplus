@@ -19,6 +19,7 @@ See ``openspec/changes/myqa-dynamic-taskname-import/`` for the full design.
 """
 
 import json
+import logging
 import os
 import re
 from typing import Any
@@ -41,6 +42,17 @@ from qatrack.qa.models import (
     UnitTestCollection,
     UnitTestInfo,
 )
+
+logger = logging.getLogger(__name__)
+
+# myQA limit geometry (verified against myQA's own flagged rows):
+# BoundingType 2 + LimitTendency 0 = two-sided band about Expected;
+# BoundingType 1 + LimitTendency 1 = lower bound (pass >= WarnOn);
+# BoundingType 1 + LimitTendency 2 = upper bound (pass <= WarnOn).
+BOUNDING_TWO_SIDED = 2
+BOUNDING_ONE_SIDED = 1
+TENDENCY_LOWER = 1
+TENDENCY_UPPER = 2
 
 
 # myQA connection settings are read lazily inside get_connection() so the module
@@ -1452,13 +1464,15 @@ def extract_numeric(
     behaviour.
 
     Returns ``{condition_name: {"value": Actual, "state": int, "expected": float,
-    "warn": float, "fail": float, "relative": bool}}``.
+    "warn": float, "fail": float, "relative": bool, "bounding_type": int,
+    "limit_tendency": int}}``.
     """
     rows = _fetchall(
         conn,
         f"""
         SELECT tcne.Name, tcne.Actual, te.State, te.Name AS test_step,
-               tcne.Expected, tcne.WarnOn, tcne.FailOn, tcne.IsRelative
+               tcne.Expected, tcne.WarnOn, tcne.FailOn, tcne.IsRelative,
+               tcne.BoundingType, tcne.LimitTendency
         {_NUMERIC_FROM}
         WHERE te.TaskExecutionId = %s AND te.State != 10
         """,
@@ -1482,6 +1496,8 @@ def extract_numeric(
             "warn": row.get("WarnOn"),
             "fail": row.get("FailOn"),
             "relative": bool(row.get("IsRelative")),
+            "bounding_type": row.get("BoundingType"),
+            "limit_tendency": row.get("LimitTendency"),
         }
     return results
 
@@ -2054,11 +2070,23 @@ def _get_or_create_tolerance(
     fail: float | None,
     relative: bool,
     internal_user,
+    bounding_type: int | None = BOUNDING_TWO_SIDED,
+    limit_tendency: int | None = 0,
+    expected: float | None = None,
 ) -> Tolerance | None:
     """Create or find a QATrack+ Tolerance from myQA warn/fail values.
 
     myQA stores relative tolerances as fractions (0.015 = 1.5%); QATrack+
-    percent tolerances are in percent (1.5 = 1.5%). Limits are symmetric.
+    percent tolerances are in percent (1.5 = 1.5%). Two-sided limits are
+    symmetric about the reference.
+
+    One-sided myQA conditions (``BoundingType = 1``, design D5) map to
+    one-sided QATrack+ bands: the bounded side carries ``tol_low``/``act_low``
+    (lower bound) or ``tol_high``/``act_high`` (upper bound) offset from the
+    reference (``Expected`` when present, otherwise ``WarnOn``), and the open
+    side is ``NULL`` — the shape ``Tolerance.clean_tols``/``float_pass_fail``
+    already understand, so QATrack+'s own evaluation reproduces the import
+    verdict. The MPC setup callers keep symmetric bands via the defaults.
 
     ``Tolerance.save`` overwrites the ``name`` field via
     :func:`qatrack.qa.models.get_tolerance_name` using ``%.3f`` (absolute)
@@ -2075,20 +2103,42 @@ def _get_or_create_tolerance(
     if warn is None or fail is None:
         return None
 
+    one_sided = bounding_type == BOUNDING_ONE_SIDED and limit_tendency in (
+        TENDENCY_LOWER,
+        TENDENCY_UPPER,
+    )
     if relative:
         tol_type = "percent"
+        if one_sided:
+            # relative one-sided conditions are guarded at the verdict level
+            # (no_tol + logged warning); never build a mis-shaped percent band
+            return None
         tol_high = round(warn * 100, 6)
         act_high = round(fail * 100, 6)
+        tol_low, act_low = -tol_high, -act_high
     else:
         tol_type = "absolute"
         tol_high = round(warn, 6)
         act_high = round(fail, 6)
+        tol_low, act_low = -tol_high, -act_high
 
-    # Fast path: exact numeric match.
+    if one_sided:
+        reference = expected if expected is not None else warn
+        if limit_tendency == TENDENCY_LOWER:
+            # bounded below: open side (NULL) above, offsets from the reference
+            tol_low = round(warn - reference, 6)
+            act_low = round(fail - reference, 6)
+            tol_high = act_high = None
+        else:
+            tol_high = round(warn - reference, 6)
+            act_high = round(fail - reference, 6)
+            tol_low = act_low = None
+
+    # Fast path: exact numeric match (NULL fields compare via IS NULL).
     existing = Tolerance.objects.filter(
         type=tol_type,
-        act_low=-act_high,
-        tol_low=-tol_high,
+        act_low=act_low,
+        tol_low=tol_low,
         tol_high=tol_high,
         act_high=act_high,
     ).first()
@@ -2100,8 +2150,8 @@ def _get_or_create_tolerance(
 
     candidate = Tolerance(
         type=tol_type,
-        act_low=-act_high,
-        tol_low=-tol_high,
+        act_low=act_low,
+        tol_low=tol_low,
         tol_high=tol_high,
         act_high=act_high,
     )
@@ -2150,12 +2200,58 @@ def _compute_pass_fail(
     warn: float | None,
     fail: float | None,
     relative: bool,
+    bounding_type: int | None = BOUNDING_TWO_SIDED,
+    limit_tendency: int | None = 0,
 ) -> str:
     """Compute QATrack+ pass_fail from value vs myQA tolerance.
 
     Returns one of: ``ok``, ``tolerance``, ``action``, ``no_tol``.
+
+    Two-sided conditions (``BoundingType = 2``, the default so every existing
+    caller keeps its behaviour) evaluate ``|value - Expected|`` against the
+    symmetric warn/fail bands. One-sided conditions (``BoundingType = 1``,
+    design D5) evaluate the value directly against the thresholds on the
+    bounded side — ``LimitTendency = 1`` is a lower bound (>= WarnOn ok, >=
+    FailOn tolerance, else action), ``LimitTendency = 2`` the mirrored upper
+    bound — and do NOT require ``Expected``. A one-sided condition that
+    declares itself relative is recorded as ``no_tol`` with a logged warning
+    rather than evaluated as if its thresholds were symmetric fractions.
     """
-    if value is None or expected is None or warn is None or fail is None:
+    if value is None:
+        return "no_tol"
+
+    if bounding_type == BOUNDING_ONE_SIDED:
+        if relative:
+            logger.warning(
+                "One-sided relative myQA condition cannot be evaluated "
+                "(value=%s, warn=%s, fail=%s); recording no_tol",
+                value,
+                warn,
+                fail,
+            )
+            return "no_tol"
+        if warn is None or fail is None:
+            return "no_tol"
+        if limit_tendency == TENDENCY_LOWER:
+            if value >= warn:
+                return "ok"
+            if value >= fail:
+                return "tolerance"
+            return "action"
+        if limit_tendency == TENDENCY_UPPER:
+            if value <= warn:
+                return "ok"
+            if value <= fail:
+                return "tolerance"
+            return "action"
+        # unknown LimitTendency -> cannot evaluate reliably
+        logger.warning(
+            "One-sided myQA condition with unknown LimitTendency=%s; recording no_tol",
+            limit_tendency,
+        )
+        return "no_tol"
+
+    if expected is None or warn is None or fail is None:
         return "no_tol"
 
     if relative:
@@ -2389,6 +2485,8 @@ def import_session(
                 warn = info.get("warn")
                 fail = info.get("fail")
                 relative = info.get("relative", False)
+                bounding_type = info.get("bounding_type") or BOUNDING_TWO_SIDED
+                limit_tendency = info.get("limit_tendency") or 0
 
                 numeric_val = (
                     float(val)
@@ -2396,19 +2494,49 @@ def import_session(
                     else None
                 )
                 pass_fail = _compute_pass_fail(
-                    numeric_val, expected, warn, fail, relative
+                    numeric_val,
+                    expected,
+                    warn,
+                    fail,
+                    relative,
+                    bounding_type=bounding_type,
+                    limit_tendency=limit_tendency,
                 )
 
                 # Update UTI tolerance + reference (handles rebaselining —
-                # latest import's tolerances are applied).
+                # latest import's tolerances are applied). Two-sided links
+                # need Expected (the band is symmetric about it); one-sided
+                # links are evaluated directly against their thresholds, so
+                # Expected is optional — the band/reference fall back to the
+                # WarnOn threshold (design D5).
+                one_sided = (
+                    bounding_type == BOUNDING_ONE_SIDED
+                    and limit_tendency in (TENDENCY_LOWER, TENDENCY_UPPER)
+                    and not relative
+                )
+                if one_sided:
+                    has_bands = warn is not None and fail is not None
+                else:
+                    has_bands = expected is not None and (
+                        warn is not None or fail is not None
+                    )
                 ti_ref = None
                 ti_tol = None
-                if expected is not None and (warn is not None or fail is not None):
+                if has_bands:
                     new_tol = _get_or_create_tolerance(
-                        warn, fail, relative, internal_user
+                        warn,
+                        fail,
+                        relative,
+                        internal_user,
+                        bounding_type=bounding_type,
+                        limit_tendency=limit_tendency,
+                        expected=expected,
                     )
+                    ref_value = expected
+                    if one_sided and ref_value is None:
+                        ref_value = warn
                     new_ref = _get_or_create_reference(
-                        expected, test.name, internal_user
+                        ref_value, test.name, internal_user
                     )
                     if new_tol is not None and uti.tolerance_id != new_tol.pk:
                         uti.tolerance = new_tol

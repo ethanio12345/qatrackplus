@@ -1,0 +1,65 @@
+# MPPG 8.b guideline reference values (change spc-clinical-boards, task 1.9).
+#
+# Centre-editable policy data — NOT code (design D6). The tolerance catalogue
+# page shows these beside each test's local band so limit drift is visible
+# against the published guidance.
+#
+# Matching: fnmatch against the series metric family (falling back to the
+# test name). Entries are evaluated in order and the LAST match wins —
+# append a more specific entry below a generic one to override it.
+#
+# Values below follow the AAPM MPPG 8.b report as revised by the MUUEC
+# (2022) for linac monthly QA, expressed as centre-actionable bands; they
+# are a starting point, not a replacement for the physicist's judgement.
+
+citation: "AAPM MPPG 8.b (as revised by the MUUEC, 2022); centre-editable"
+
+families:
+  - pattern: "*dose_output"
+    label: "Daily output constancy"
+    unit: "%"
+    tolerance: 2.0
+    action: 3.0
+    citation: "MPPG 8.b: monthly output constancy ±2%, action ±3% (daily derived)"
+
+  - pattern: "*output_constancy*"
+    label: "Chamber output constancy"
+    unit: "%"
+    tolerance: 2.0
+    action: 5.0
+    citation: "MPPG 8.b: output constancy ±2% (action per centre policy)"
+
+  - pattern: "*beamoutputchange*"
+    label: "Beam output change"
+    unit: "%"
+    tolerance: 1.0
+    action: 2.0
+    citation: "MPPG 8.b: monthly output ±2% (tighter trending band)"
+
+  - pattern: "*flatness*"
+    label: "Beam flatness"
+    unit: "%"
+    tolerance: 1.0
+    action: 3.0
+    citation: "MPPG 8.b: flatness ±3% (warning band centre-set)"
+
+  - pattern: "*symmetry*"
+    label: "Beam symmetry"
+    unit: "%"
+    tolerance: 1.0
+    action: 3.0
+    citation: "MPPG 8.b: symmetry ±3% (warning band centre-set)"
+
+  - pattern: "*ppo*"
+    label: "Beam quality (PDD/TPR)"
+    unit: "%"
+    tolerance: 1.0
+    action: 2.0
+    citation: "MPPG 8.b: beam quality ±2% (monthly energy checks)"
+
+  - pattern: "*isocentersize*"
+    label: "Isocentre size"
+    unit: "mm"
+    tolerance: 1.0
+    action: 2.0
+    citation: "MPPG 8.b: isocentre diameter ≤2 mm (TG-142 alignment)"
