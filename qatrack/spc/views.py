@@ -40,6 +40,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 
+from qatrack.qa import models as qa_models
 from qatrack.spc import charting, models, scope
 from qatrack.spc.engine import forecast as fc_engine
 from qatrack.spc.reference import load_reference, reference_for
@@ -620,7 +621,13 @@ def series_chart(request, pk):
         else None
     )
     png_uri = charting.png_data_uri(
-        charting.series_chart_png(series, events=event_dates, band=band)
+        charting.series_chart_png(
+            series,
+            events=event_dates,
+            band=band,
+            overlay=_overlay_rows(series, request),
+            thresholds=_threshold_lines(series, request),
+        )
     )
 
     candidates = list(
@@ -629,6 +636,16 @@ def series_chart(request, pk):
         ).order_by("-date")[:8]
     )
     crossings = (forecast_row.levels or {}) if forecast_row else {}
+    overlay_pk = request.GET.get("overlay") or ""
+    overlay_series = None
+    if overlay_pk:
+        candidate = (
+            models.SpcSeries.objects.filter(pk=overlay_pk, enabled=True)
+            .select_related("unit")
+            .first()
+        )
+        if candidate is not None and candidate.pk != series.pk:
+            overlay_series = candidate
 
     context = {
         "series": series,
@@ -637,8 +654,70 @@ def series_chart(request, pk):
         "crossings": crossings,
         "candidates": candidates,
         "metric_tier": scope.metric_tier(series.metric_family, series.test.name),
+        "overlay_series": overlay_series,
+        "show_thresholds": bool(request.GET.get("thresholds")),
+        "companion_series": _companion_series(series),
     }
     return render(request, "spc/series_chart.html", context)
+
+
+def _threshold_lines(series, request):
+    """Labelled myQA tolerance/action lines when ``?thresholds=1`` (2.8)."""
+    if not request.GET.get("thresholds") or series.test_id is None:
+        return []
+    uti = (
+        qa_models.UnitTestInfo.objects.filter(unit=series.unit, test=series.test)
+        .select_related("tolerance")
+        .first()
+    )
+    tol = uti.tolerance if uti else None
+    if tol is None:
+        return []
+    lines = []
+    for attr, label, color in (
+        ("act_low", "action ↓", "#d62728"),
+        ("tol_low", "tolerance ↓", "#9467bd"),
+        ("tol_high", "tolerance ↑", "#9467bd"),
+        ("act_high", "action ↑", "#d62728"),
+    ):
+        value = getattr(tol, attr, None)
+        if value is not None:
+            lines.append(
+                {"label": f"{label} {value}", "y": float(value), "color": color}
+            )
+    return lines
+
+
+def _overlay_rows(series, request):
+    """The correlated second series' clean rows when ``?overlay=<pk>`` (2.8)."""
+    overlay_pk = request.GET.get("overlay") or ""
+    if not overlay_pk or overlay_pk == str(series.pk):
+        return None
+    candidate = (
+        models.SpcSeries.objects.filter(pk=overlay_pk, enabled=True)
+        .select_related("unit")
+        .first()
+    )
+    if candidate is None:
+        return None
+    rows = list(
+        candidate.points.filter(filtered=False, value_clean__isnull=False)
+        .order_by("work_completed", "id")
+        .values_list("work_completed", "value_clean")
+    )
+    return {"rows": rows, "label": candidate.name}
+
+
+def _companion_series(series):
+    """Candidate overlay series: same unit, same tier, enabled, not self."""
+    return list(
+        models.SpcSeries.objects.filter(
+            unit=series.unit, enabled=True, tier=series.tier
+        )
+        .exclude(pk=series.pk)
+        .order_by("name")
+        .values("pk", "name")[:25]
+    )
 
 
 def _series_delta(series, event):

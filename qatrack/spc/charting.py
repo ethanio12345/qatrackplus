@@ -54,6 +54,8 @@ def series_chart_png(
     series,
     events=None,
     band=None,
+    overlay=None,
+    thresholds=None,
     width=9.5,
     height=3.4,
     dpi=110,
@@ -64,6 +66,11 @@ def series_chart_png(
     only non-future, explained events to keep the chart readable.
     ``band``: optional (dates, lo, median, hi) forecast arrays from the
     selected model's simulation.
+    ``overlay``: optional {"rows": [(work_completed, value), ...], "label":
+    str} of a correlated second series drawn in a distinct colour on the
+    same axes (task 2.8) — for same-scale companion measurements.
+    ``thresholds``: optional list of {"label", "y", "color", "ls"} labelled
+    horizontal threshold lines (e.g. the myQA tolerance/action levels).
     """
     rows = list(
         series.points.filter(filtered=False)
@@ -104,6 +111,41 @@ def series_chart_png(
                 zorder=3,
                 label=status if status != "ok" else None,
             )
+
+    for th in thresholds or []:
+        ax.axhline(
+            float(th["y"]),
+            color=th.get("color", "#9467bd"),
+            lw=0.9,
+            ls=th.get("ls", "--"),
+            zorder=1.5,
+        )
+        ax.annotate(
+            th["label"],
+            xy=(0.99, float(th["y"])),
+            xycoords=("axes fraction", "data"),
+            fontsize=5.5,
+            color=th.get("color", "#9467bd"),
+            ha="right",
+            va="bottom",
+        )
+    if thresholds:
+        ax.axhline(np.nan, color="#9467bd", ls="--", lw=0.9, label="tolerance")
+
+    overlay_rows = (overlay or {}).get("rows") or []
+    if overlay_rows:
+        ox = np.array([mdates.date2num(w) for w, _v in overlay_rows])
+        oy = np.array([float(v) if v is not None else np.nan for _w, v in overlay_rows])
+        ax.scatter(
+            ox,
+            oy,
+            s=12,
+            c="#ff7f0e",
+            marker="^",
+            zorder=2.5,
+            alpha=0.85,
+            label=(overlay or {}).get("label") or "overlay",
+        )
 
     for event in events or []:
         ax.axvline(mdates.date2num(event), color="#555555", lw=0.8, ls=":", zorder=1)
