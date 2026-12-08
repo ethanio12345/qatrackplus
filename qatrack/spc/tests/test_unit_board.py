@@ -12,6 +12,7 @@ from django.contrib.auth.models import Permission, User
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils.text import slugify
 
 from qatrack.qa import models as qa_models
 from qatrack.qa.tests import utils as qa_utils
@@ -82,7 +83,7 @@ class TestUnitBoard(TestCase):
         for key in (
             "spc_lane_series_pks:clinical",
             "spc_lane_series_pks:mpc",
-            "spc_unit_board_context:%d:%s" % (self.unit.pk, self.unit.name),
+            "spc_unit_board_context:%d:%s" % (self.unit.pk, slugify(self.unit.name)),
         ):
             cache.delete(key)
         self.client.force_login(self.user)
@@ -91,7 +92,7 @@ class TestUnitBoard(TestCase):
         for key in (
             "spc_lane_series_pks:clinical",
             "spc_lane_series_pks:mpc",
-            "spc_unit_board_context:%d:%s" % (self.unit.pk, self.unit.name),
+            "spc_unit_board_context:%d:%s" % (self.unit.pk, slugify(self.unit.name)),
         ):
             cache.delete(key)
 
@@ -183,7 +184,7 @@ class TestUnitBoardAgreement(TestCase):
         for key in (
             "spc_lane_series_pks:clinical",
             "spc_lane_series_pks:mpc",
-            "spc_unit_board_context:%d:%s" % (self.unit.pk, self.unit.name),
+            "spc_unit_board_context:%d:%s" % (self.unit.pk, slugify(self.unit.name)),
         ):
             cache.delete(key)
         self.client.force_login(self.user)
@@ -192,7 +193,7 @@ class TestUnitBoardAgreement(TestCase):
         for key in (
             "spc_lane_series_pks:clinical",
             "spc_lane_series_pks:mpc",
-            "spc_unit_board_context:%d:%s" % (self.unit.pk, self.unit.name),
+            "spc_unit_board_context:%d:%s" % (self.unit.pk, slugify(self.unit.name)),
         ):
             cache.delete(key)
 

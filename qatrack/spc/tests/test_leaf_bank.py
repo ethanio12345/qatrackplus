@@ -16,6 +16,7 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.text import slugify
 
 from qatrack.qa import models as qa_models
 from qatrack.qa.tests import utils as qa_utils
@@ -171,11 +172,17 @@ class TestLeafBankView(TestCase):
         )
 
     def setUp(self):
-        cache.delete(f"spc_unit_board_context:leafbank:{self.unit.pk}:{self.unit.name}")
+        cache.delete(
+            f"spc_unit_board_context:leafbank:{self.unit.pk}:"
+            f"{slugify(self.unit.name)}"
+        )
         self.client.force_login(self.user)
 
     def tearDown(self):
-        cache.delete(f"spc_unit_board_context:leafbank:{self.unit.pk}:{self.unit.name}")
+        cache.delete(
+            f"spc_unit_board_context:leafbank:{self.unit.pk}:"
+            f"{slugify(self.unit.name)}"
+        )
 
     def _get(self):
         url = reverse("spc:leaf-bank", kwargs={"pk": self.unit.pk})

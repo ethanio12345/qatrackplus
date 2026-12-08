@@ -43,6 +43,7 @@ from django.db.models import (
 from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.text import slugify
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 
 from qatrack.qa import models as qa_models
@@ -589,7 +590,10 @@ def unit_board(request, pk):
         )
     )
     total = models.SpcSeries.objects.filter(enabled=True).count()
-    key = f"{UNIT_BOARD_CACHE_KEY}:{unit.pk}:{unit.name}"
+    key = (
+        f"{UNIT_BOARD_CACHE_KEY}:{unit.pk}:"
+        f"{slugify(unit.name or f'unit-{unit.pk}')}"
+    )
     cached = None if request.GET.get("fresh") else cache.get(key)
     if cached is not None and cached[0] == total:
         return render(request, "spc/unit_board.html", cached[1])
@@ -679,7 +683,7 @@ def leaf_bank(request, pk):
     unit = get_object_or_404(units_models.Unit, pk=pk)
 
     total = models.SpcSeries.objects.filter(enabled=True).count()
-    key = f"{UNIT_BOARD_CACHE_KEY}:leafbank:{unit.pk}:{unit.name}"
+    key = f"{UNIT_BOARD_CACHE_KEY}:leafbank:{unit.pk}:{slugify(unit.name or f'unit-{unit.pk}')}"
     cached = None if request.GET.get("fresh") else cache.get(key)
     if cached is not None and cached[0] == total:
         bank_map = cached[1]
