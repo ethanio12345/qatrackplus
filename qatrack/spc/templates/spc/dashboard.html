@@ -28,7 +28,7 @@
               <p>
                 {% if card.action %}<span class="label label-danger">{{ card.action }} action</span>{% endif %}
                 {% if card.warn %}<span class="label label-warning">{{ card.warn }} warn</span>{% endif %}
-                {% if card.red_amber %}<span class="label label-danger">{{ card.red_amber }} red/amber</span>{% endif %}
+                {% if card.red_amber %}<span class="label label-warning">{{ card.red_amber }} trend alerts</span>{% endif %}
                 {% if card.noise %}<span class="label label-warning">{{ card.noise }} noise</span>{% endif %}
                 {% if card.candidates %}<span class="label label-default">{{ card.candidates }} candidates</span>{% endif %}
                 {% if not card.action and not card.warn and not card.red_amber and not card.noise and not card.candidates %}
@@ -126,7 +126,7 @@
                           <span class="text-muted">{% trans "no data" %}</span>
                         {% else %}
                           <span class="label {% if cell.status == 'action' %}label-danger{% elif cell.status == 'warn' %}label-warning{% elif cell.status == 'ok' %}label-success{% else %}label-default{% endif %}">
-                            {{ cell.status }}{% if cell.red_amber %} · red/amber{% endif %}
+                            {{ cell.status }}{% if cell.red_amber %} · trend alert{% endif %}
                           </span>
                         {% endif %}
                       </a>
@@ -144,7 +144,7 @@
                                     {% else %}
                                       <span class="label {% if e.status == 'action' %}label-danger{% elif e.status == 'warn' %}label-warning{% elif e.status == 'ok' %}label-success{% else %}label-default{% endif %}"
                                             title="{{ e.n }} series">
-                                        {{ e.status }}{% if e.red_amber %} · red/amber{% endif %}
+                                        {{ e.status }}{% if e.red_amber %} · trend alert{% endif %}
                                       </span>
                                     {% endif %}
                                   </td>
@@ -165,7 +165,7 @@
         </table>
       {% endfor %}
       <p class="text-muted">
-        {% trans "Red/amber marks series whose forecast crosses an action level soon. No-data cells: the test is configured in QATrack but has never been performed. Hidden: decommissioned and fixture units (scope.yaml)." %}
+        {% trans "Trend alerts mark series whose forecast crosses an action level soon. No-data cells: the test is configured in QATrack but has never been performed. Hidden: decommissioned and fixture units (scope.yaml)." %}
       </p>
     {% endfor %}
   </div>

@@ -2,7 +2,7 @@
 
 One PDF per machine added to the periodic (monthly-cadence) trend zip:
 
-* red/amber summary for the machine's series,
+* trend-alert summary for the machine's series,
 * annotated SPC charts (event markers via ``spc.charting`` — the legacy
   trend-engine renderer is untouched, so previously generated packs are
   unchanged), with crossing tables from the persisted forecasts,
@@ -19,6 +19,7 @@ from django.db.models import Count, Q
 
 from qatrack.reports.qc.render import esc, render_pdf, table_html
 from qatrack.spc import charting, models
+from qatrack.spc.notifications import trend_alert_label
 
 logger = logging.getLogger("qatrack")
 
@@ -65,23 +66,29 @@ def build_spc_section_html(unit, period_start, period_end):
     """The section's HTML body (testable without a PDF render)."""
     parts = []
 
-    # red/amber summary
+    # trend-alert summary (forecast states, displayed as trend alerts — 2.10)
     forecasts = _latest_forecasts(unit)
     flagged = [r for r in forecasts if r.state in ("red", "amber")]
     if flagged:
         rows = [
-            [esc(r.series.name), esc(r.state), r.as_of.strftime("%Y-%m-%d")]
+            [
+                esc(r.series.name),
+                esc(trend_alert_label(r.state)),
+                r.as_of.strftime("%Y-%m-%d"),
+            ]
             for r in flagged
         ]
-        parts.append("<h3>Red / amber</h3>")
+        parts.append("<h3>Trend alerts</h3>")
         parts.append(
             table_html(
-                ["Series", "State", "As of"], rows, classes=[r.state for r in flagged]
+                ["Series", "Trend alert", "As of"],
+                rows,
+                classes=[r.state for r in flagged],
             )
         )
     else:
         parts.append(
-            "<h3>Red / amber</h3><p class='ok'>No red or amber series this period.</p>"
+            "<h3>Trend alerts</h3><p class='ok'>No trend alerts this period.</p>"
         )
 
     # annotated charts + crossing tables

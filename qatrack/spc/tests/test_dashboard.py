@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from qatrack.qa import models as qa_models
 from qatrack.qa.tests import utils as qa_utils
 from qatrack.spc import models, scope
 from qatrack.units.models import UnitType
@@ -385,9 +386,33 @@ class TestReviewTabs(TestCase):
         self.client.force_login(self.user)
 
     def _red(self, unit, name, family):
-        series = _series(unit, name, family=family)
+        """A series forecast-red AND clinically red (latest imported action
+        verdict on a monthly-tier series) — the review table lists clinical
+        states (task 2.9), which for monthly tiers come from the verdict."""
+        series = _series(unit, name, family=family, tier="monthly")
         models.SpcForecast.objects.create(
             series=series, as_of=timezone.now(), state="red"
+        )
+        user, _ = User.objects.get_or_create(
+            username="dashboard_tests", defaults={"is_staff": True}
+        )
+        uti = qa_models.UnitTestInfo.objects.create(unit=unit, test=series.test)
+        tli = qa_utils.create_test_list_instance(work_completed=timezone.now())
+        ti = qa_utils.create_test_instance(
+            tli,
+            unit_test_info=uti,
+            value=1.0,
+            work_completed=timezone.now(),
+            status=qa_utils.create_status(),
+        )
+        ti.pass_fail = "action"
+        ti.save(calculate_pass_fail=False)
+        models.SpcPoint.objects.create(
+            series=series,
+            test_instance=ti,
+            work_completed=timezone.now(),
+            value_raw=1.0,
+            value_clean=1.0,
         )
         return series
 

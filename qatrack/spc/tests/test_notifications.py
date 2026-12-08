@@ -52,10 +52,14 @@ class TestNotifications(TestCase):
         assert result["sent"] is True and result["count"] == 2
         assert len(mail.outbox) == 1
         message = mail.outbox[0]
-        assert "SPC red/amber digest" in message.subject
+        assert "SPC trend-alert digest" in message.subject
         assert "2 series" in message.subject
         body = message.body
         assert "redser" in body and "amberser" in body
+        # forecast states display as trend alerts, never clinical red/amber
+        assert "TREND ALERT (HIGH)" in body
+        assert "TREND ALERT (MEDIUM)" in body
+        assert "[RED" not in body and "[AMBER" not in body
         assert (
             f"http://qatrack.example.org{reverse('spc:series-chart', args=[red.pk])}"
             in body

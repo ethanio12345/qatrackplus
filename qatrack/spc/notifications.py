@@ -76,6 +76,19 @@ def current_red_amber():
     return rows
 
 
+def trend_alert_label(state):
+    """Display wording for a stored forecast state (task 2.10).
+
+    Forecast states surface as trend alerts, never as clinical red/amber:
+    ``red`` → 'trend alert (high)', ``amber`` → 'trend alert (medium)'.
+    Stored values are unchanged — this is presentation only.
+    """
+    return {
+        "red": "trend alert (high)",
+        "amber": "trend alert (medium)",
+    }.get(state, f"trend alert ({state})" if state else "trend alert")
+
+
 def deep_link(series):
     """Absolute chart URL honouring the deployment prefix."""
     prefix = getattr(settings, "FORCE_SCRIPT_NAME", "") or ""
@@ -84,15 +97,16 @@ def deep_link(series):
 
 
 def send_red_amber_digest():
-    """Email the red/amber digest when enabled; never send in shadow mode.
+    """Email the trend-alert digest when enabled; never send in shadow mode.
 
     Returns a summary dict ({"sent": bool, ...}) — safe to call from the
-    nightly pass unconditionally.
+    nightly pass unconditionally. (The function keeps its historical name;
+    the states it reports display as trend alerts, task 2.10.)
     """
     rows = current_red_amber()
     if not alerts_enabled():
         logger.info(
-            "SPC alerts disabled (shadow mode): %d red/amber series suppressed",
+            "SPC alerts disabled (shadow mode): %d trend-alert series suppressed",
             len(rows),
         )
         return {"enabled": False, "sent": False, "suppressed": len(rows)}
@@ -104,10 +118,10 @@ def send_red_amber_digest():
     for row in rows:
         series = row.series
         lines.append(
-            f"[{row.state.upper():5s}] {series.unit.name} — {series.name}\n"
+            f"[{trend_alert_label(row.state).upper()}] {series.unit.name} — {series.name}\n"
             f"         {deep_link(series)}"
         )
-    subject = f"SPC red/amber digest: {len(rows)} series"
+    subject = f"SPC trend-alert digest: {len(rows)} series"
     send_mail(
         subject,
         "\n".join(lines) + "\n",

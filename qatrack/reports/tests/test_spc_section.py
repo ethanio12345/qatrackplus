@@ -96,7 +96,9 @@ class TestSectionHtml(TestCase):
             in html
         )  # note text
         assert "0.01" in html and "0.40" in html  # crossing table row
-        assert "amber" in html  # red/amber summary
+        assert "Trend alerts" in html  # trend-alert summary heading
+        assert "trend alert (medium)" in html  # displayed state wording
+        assert "Red / amber" not in html  # no clinical red/amber wording
 
     def test_empty_unit_no_series(self):
         from qatrack.qa.tests import utils as qa_utils
