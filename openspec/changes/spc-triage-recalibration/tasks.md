@@ -8,9 +8,9 @@
 
 ## 2. Phase 1b — state recalibration
 
-- [ ] 2.1 Warn = Nelson pattern only: `recompute.py` status gate drops bare `ewma_breach` from warn (EWMA stays persisted + drawn; nelson rules unchanged). Verify: unit tests — 8-point run warns, 2σ point warns, ewma-only breach stays ok, action unchanged for 3σ/CUSUM.
-- [ ] 2.2 Acute/chronic derivation at assembly time (clinical service helper): acute = status within last 3 sessions OR trending forecast state; chronic otherwise. Verify: unit tests on synthetic statuses.
-- [ ] 2.3 Forecast levels from validated clinical bands: `forecasting.py` resolves action/early-warning levels from the unit/test tolerance (percent conversion at current level; absolute as-is) with sigma fallback + provenance in the stored selection dict. Verify: unit tests — tolerance-derived levels, percent conversion, offset-band-flagged fallback.
+- [x] 2.1 Warn = Nelson pattern only: `recompute.py` status gate drops bare `ewma_breach` from warn (EWMA stays persisted + drawn; nelson rules unchanged). Verify: unit tests — 8-point run warns, 2σ point warns, ewma-only breach stays ok, action unchanged for 3σ/CUSUM.
+- [x] 2.2 Acute/chronic derivation at assembly time (clinical service helper): acute = status within last 3 sessions OR trending forecast state; chronic otherwise. Verify: unit tests on synthetic statuses.
+- [x] 2.3 Forecast levels from validated clinical bands: `forecasting.py` resolves action/early-warning levels from the unit/test tolerance (percent conversion at current level; absolute as-is) with sigma fallback + provenance in the stored selection dict. Verify: unit tests — tolerance-derived levels, percent conversion, offset-band-flagged fallback.
 - [ ] 2.4 Prod recompute + `spc_amber_rate` re-measure after retuning; record in `scope.yaml` `dashboard.amber_rule`. Verify: census re-run shows warn ≤ ~400 on the MPC lane; amber rule re-confirmed within budget.
 
 ## 3. Phase 2 — sentinel tiers

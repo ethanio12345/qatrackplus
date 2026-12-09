@@ -12,6 +12,8 @@ the modal shape of its group, so outlier units are flagged, not the majority.
 
 from collections import Counter
 
+from django.db.models import OuterRef, Subquery
+
 from qatrack.qa import models as qa_models
 from qatrack.qa.utils import get_internal_user
 from qatrack.spc import models as spc_models
@@ -23,6 +25,113 @@ def clinical_areas():
     """Scope area names of the clinical lane (everything the lanes mapping
     does not send to the MPC board)."""
     return areas_for_lane("clinical")
+
+
+def _diff_out_of_band(tol, ref, centre):
+    """True when the centre, as an offset from the reference (percent
+    bands converted at the reference — QATrack+ tolerances compare
+    ``diff = value - reference`` against the band, spc-triage-
+    recalibration census v2), lies beyond the action band."""
+    if tol is None or ref is None or centre is None:
+        return False
+    if tol.act_low is None or tol.act_high is None:
+        return False
+    if tol.type == "percent":
+        if ref == 0:
+            return False
+        diff = (centre - ref) / abs(ref) * 100.0
+    else:
+        diff = centre - ref
+    return diff < float(tol.act_low) or diff > float(tol.act_high)
+
+
+def _recent_verdicts_pass(series, n=3):
+    """True when the series' last n stored instance verdicts are all ok —
+    myQA verdicts agreeing while the centre sits outside the band
+    identifies a stale or convention-mismatched reference, not a
+    violation."""
+    vals = list(
+        spc_models.SpcPoint.objects.filter(series=series, test_instance__isnull=False)
+        .order_by("-work_completed", "-id")
+        .values_list("test_instance__pass_fail", flat=True)[:n]
+    )
+    return bool(vals) and all(v == qa_models.OK for v in vals)
+
+
+def offset_band_candidates(areas=None):
+    """Catalogue rows flagged ``centre_out_of_band`` with their series —
+    the fix_spc_bands candidates (spc-triage-recalibration task 1.2).
+
+    Returns [(row, series, centre, proposal)]. ``proposal`` carries the
+    suggested correction for review: for absolute bands, the reference
+    re-centred on the stable reading with the band kept (the stale/
+    convention-mismatched reference class); for percent bands, review-only
+    (the census found these are decommissioned-unit data, not reference
+    corrections).
+    """
+    if areas is None:
+        areas = clinical_areas()
+    slug_areas = area_map()
+    latest_seg = spc_models.SpcSegment.objects.filter(series=OuterRef("pk")).order_by(
+        "-valid_from"
+    )
+    candidates = []
+    for series in (
+        spc_models.SpcSeries.objects.filter(
+            enabled=True, derived_kind=spc_models.SpcSeries.KIND_RAW, test__isnull=False
+        )
+        .select_related("unit", "test")
+        .annotate(
+            seg_centre=Subquery(latest_seg.values("centre")[:1]),
+        )
+    ):
+        area = slug_areas.get(series.slug, "unassigned")
+        if area not in areas:
+            continue
+        uti = (
+            qa_models.UnitTestInfo.objects.filter(unit=series.unit, test=series.test)
+            .select_related("tolerance", "reference")
+            .first()
+        )
+        if uti is None or uti.tolerance is None or uti.reference is None:
+            continue
+        centre = series.seg_centre
+        tol = uti.tolerance
+        ref = uti.reference.value
+        if centre is None or not _diff_out_of_band(tol, ref, centre):
+            continue
+        if not _recent_verdicts_pass(series):
+            continue
+        row = {
+            "unit_name": series.unit.name,
+            "test_name": series.test.name,
+            "area": area,
+            "centre": _round(centre),
+            "reference": _round(ref),
+            "tol_type": tol.type,
+            "band": (tol.act_low, tol.tol_low, tol.tol_high, tol.act_high),
+        }
+        if tol.type == "percent":
+            proposal = {
+                "kind": "review-only",
+                "note": (
+                    "percent band with the centre beyond it — typically "
+                    "decommissioned-unit data; exclude from scope or "
+                    "retune manually"
+                ),
+            }
+        else:
+            # keep the band's width/shape, re-centre it on the stable reading
+            half_width = (float(tol.act_high) - float(tol.act_low)) / 2.0
+            proposal = {
+                "kind": "reference",
+                "current_reference": _round(ref),
+                "suggested_reference": _round(centre - half_width - float(tol.act_low)),
+                "band": row["band"],
+                "note": "absolute band kept; reference moved to the stable centre",
+            }
+        candidates.append((row, series, centre, proposal))
+    return candidates
 
 
 def _round(value):
@@ -71,9 +180,18 @@ def catalog_rows(areas=None):
 
     tracked = []
     seen = set()
-    series_qs = spc_models.SpcSeries.objects.filter(
-        enabled=True, derived_kind=spc_models.SpcSeries.KIND_RAW, test__isnull=False
-    ).select_related("unit", "unit__type", "test")
+    latest_seg = spc_models.SpcSegment.objects.filter(series=OuterRef("pk")).order_by(
+        "-valid_from"
+    )
+    series_qs = (
+        spc_models.SpcSeries.objects.filter(
+            enabled=True, derived_kind=spc_models.SpcSeries.KIND_RAW, test__isnull=False
+        )
+        .select_related("unit", "unit__type", "test")
+        .annotate(
+            seg_centre=Subquery(latest_seg.values("centre")[:1]),
+        )
+    )
     for series in series_qs:
         area = slug_areas.get(series.slug, "unassigned")
         if area not in areas:
@@ -82,22 +200,31 @@ def catalog_rows(areas=None):
         if key in seen:
             continue
         seen.add(key)
-        tracked.append((series.unit, series.test, area))
+        tracked.append((series.unit, series.test, area, series))
 
     utis = {}
     if tracked:
         for uti in qa_models.UnitTestInfo.objects.filter(
-            unit_id__in={u.pk for u, _t, _a in tracked},
-            test_id__in={t.pk for _u, t, _a in tracked},
+            unit_id__in={u.pk for u, _t, _a, _s in tracked},
+            test_id__in={t.pk for _u, t, _a, _s in tracked},
         ).select_related("tolerance", "reference", "tolerance__created_by"):
             utis[(uti.unit_id, uti.test_id)] = uti
 
     rows = []
-    for unit, test, area in tracked:
+    for unit, test, area, series in tracked:
         uti = utis.get((unit.pk, test.pk))
         tol = uti.tolerance if uti is not None else None
         flags = {"missing": tol is None}
         flags.update(_band_flags(tol))
+        flags["centre_out_of_band"] = (
+            tol is not None
+            and _diff_out_of_band(
+                tol,
+                uti.reference.value if uti is not None else None,
+                series.seg_centre,
+            )
+            and _recent_verdicts_pass(series)
+        )
         if tol is not None:
             source = "myQA" if tol.created_by_id == internal_user.pk else "manual"
         else:
@@ -122,6 +249,7 @@ def catalog_rows(areas=None):
                     else None
                 ),
                 "source": source,
+                "centre": _round(series.seg_centre),
                 "flags": flags,
                 "peer_mismatch": False,
                 "type_mismatch": False,

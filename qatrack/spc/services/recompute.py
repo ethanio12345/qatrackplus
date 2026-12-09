@@ -42,8 +42,28 @@ from qatrack.spc.services.inference import local_date
 
 logger = logging.getLogger("qatrack")
 
-# outcomes that make a point more than "ok"
+# outcomes that make a point more than "ok" — kept for reference by the
+# clinical service's breach-rule vocabulary (beyond_limits + cusum_breach);
+# the status gate itself is `signal_status` below.
 ACTION_RULES = frozenset({"beyond_limits", "cusum_breach"})
+
+
+def signal_status(outcomes):
+    """Display status from persisted rule outcomes.
+
+    Western Electric/Nelson pattern semantics (spc-triage-recalibration D1):
+    action = three-sigma breach or CUSUM decision interval; warn = a Nelson
+    pattern (run/trend/2-sigma point). A bare ``ewma_breach`` is recorded
+    for the charts and forecasting but does NOT warn: the converged EWMA
+    limit sits at ~0.9 sigma, so a bare crossing would flag every persistent
+    sub-sigma offset (Phase 0 census: 92% of warns, 782 with latest raw
+    point within 1 sigma).
+    """
+    if outcomes.get("beyond_limits") or outcomes.get("cusum_breach"):
+        return models.SpcSignal.STATUS_ACTION
+    if outcomes.get("nelson"):
+        return models.SpcSignal.STATUS_WARN
+    return models.SpcSignal.STATUS_OK
 
 
 def _series_values(series, from_time=None):
@@ -416,14 +436,9 @@ def _persist_specs(series, specs, point_rows, noise_flagged, from_time=None):
                 for rule in ("beyond_limits", "ewma_breach", "cusum_breach"):
                     if monitor[rule]:
                         outcomes[rule] = True
-                        if rule in ACTION_RULES:
-                            status = models.SpcSignal.STATUS_ACTION
-                        elif status == models.SpcSignal.STATUS_OK:
-                            status = models.SpcSignal.STATUS_WARN
                 if monitor["nelson"]:
                     outcomes["nelson"] = monitor["nelson"]
-                    if status == models.SpcSignal.STATUS_OK:
-                        status = models.SpcSignal.STATUS_WARN
+                status = signal_status(outcomes)
             if noise_here or tail_noise_here:
                 outcomes["noise_changed"] = True
             if not outcomes:

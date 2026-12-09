@@ -1,0 +1,278 @@
+"""Triage recalibration tests (change spc-triage-recalibration).
+
+Covers: the Western Electric/Nelson warn gate (D1), acute/chronic
+classification (D2), tolerance-derived forecast levels (D3), and the
+centre-out-of-band catalogue flag + candidates (task 1.1).
+"""
+
+import datetime
+
+import pytest
+from django.contrib.auth.models import User
+from django.utils import timezone
+
+from qatrack.qa import models as qa_models
+from qatrack.qa.tests import utils as qa_utils
+from qatrack.spc import models
+from qatrack.spc.scope import resolve_series_spec
+from qatrack.spc.services.clinical import (
+    STATE_AMBER,
+    STATE_GREEN,
+    STATE_RED,
+    ClinicalStatus,
+    classify_acuity,
+)
+from qatrack.spc.services.forecasting import tolerance_forecast_levels
+from qatrack.spc.services.ingest import ensure_series
+from qatrack.spc.services.recompute import signal_status
+
+
+class TestSignalStatus:
+    """D1: warn is a Nelson pattern; a bare EWMA breach does not warn."""
+
+    def test_ewma_only_breach_is_ok(self):
+        assert signal_status({"ewma_breach": True}) == "ok"
+
+    def test_ewma_plus_nelson_warns(self):
+        assert signal_status({"ewma_breach": True, "nelson": [2]}) == "warn"
+
+    def test_nelson_only_warns(self):
+        assert signal_status({"nelson": [2, 3]}) == "warn"
+
+    def test_beyond_limits_is_action(self):
+        assert signal_status({"beyond_limits": True}) == "action"
+
+    def test_cusum_is_action_even_with_ewma(self):
+        assert signal_status({"cusum_breach": True, "ewma_breach": True}) == "action"
+
+    def test_no_outcomes_is_ok(self):
+        assert signal_status({}) == "ok"
+
+
+class TestAcuity:
+    """D2: red is always acute; amber is acute when new or trending."""
+
+    def _status(self, state, duration):
+        return ClinicalStatus(state=state, duration_sessions=duration)
+
+    def test_red_always_acute(self):
+        assert classify_acuity(self._status(STATE_RED, 40)) == "acute"
+
+    def test_green_is_none(self):
+        assert classify_acuity(self._status(STATE_GREEN, 2)) is None
+
+    def test_new_amber_is_acute(self):
+        assert classify_acuity(self._status(STATE_AMBER, 2)) == "acute"
+
+    def test_held_amber_without_trend_is_chronic(self):
+        assert classify_acuity(self._status(STATE_AMBER, 9)) == "chronic"
+
+    def test_held_amber_with_trend_is_acute(self):
+        assert (
+            classify_acuity(
+                self._status(STATE_AMBER, 9),
+                forecast_state=models.SpcForecast.STATE_AMBER,
+            )
+            == "acute"
+        )
+
+    def test_held_amber_with_ok_forecast_is_chronic(self):
+        assert (
+            classify_acuity(
+                self._status(STATE_AMBER, 9),
+                forecast_state=models.SpcForecast.STATE_OK,
+            )
+            == "chronic"
+        )
+
+
+@pytest.mark.django_db
+class TestToleranceForecastLevels:
+    """D3: forecast levels default to the TG-142-derived clinical band."""
+
+    def _setup(self, tol_type="absolute", act=(8, 4, 6, 10), ref=100.0):
+        unit = qa_utils.create_unit(name="TL unit")
+        test = qa_utils.create_test(name="TL test")
+        series = models.SpcSeries.objects.create(
+            unit=unit,
+            test=test,
+            derived_kind=models.SpcSeries.KIND_RAW,
+            slug=f"u{unit.number}:{test.slug}:raw",
+            name=test.name,
+            tier="daily",
+        )
+        tol = qa_utils.create_tolerance(
+            tol_type=tol_type,
+            act_low=act[0],
+            tol_low=act[1],
+            tol_high=act[2],
+            act_high=act[3],
+        )
+        reference = qa_utils.create_reference(name=f"TL ref {act}", value=ref)
+        qa_utils.create_unit_test_info(unit=unit, test=test, ref=reference, tol=tol)
+        return series
+
+    def test_absolute_band_converts_to_reading_units(self):
+        series = self._setup(tol_type="absolute")
+        early, action = tolerance_forecast_levels(series)
+        # reference 100: tol_high 6 -> 106, act_high 10 -> 110
+        assert (early, action) == (106.0, 110.0)
+
+    def test_percent_band_converts_at_reference(self):
+        series = self._setup(tol_type="percent", act=(-2, -1, 1, 2), ref=100.0)
+        early, action = tolerance_forecast_levels(series)
+        assert (early, action) == (101.0, 102.0)
+
+    def test_no_test_falls_back(self):
+        unit = qa_utils.create_unit(name="TL unit2")
+        source = models.SpcSeries.objects.create(
+            unit=unit,
+            derived_kind=models.SpcSeries.KIND_RAW,
+            slug=f"u{unit.number}:derived-test:raw",
+            name="derived",
+            tier="daily",
+        )
+        derived = models.SpcSeries.objects.create(
+            unit=unit,
+            derived_kind=models.SpcSeries.KIND_DEVIATION,
+            source_series=source,
+            slug=f"u{unit.number}:src{source.pk}:deviation",
+            name="derived dev",
+            tier="daily",
+        )
+        assert tolerance_forecast_levels(derived) is None
+
+    def test_missing_reference_falls_back(self):
+        unit = qa_utils.create_unit(name="TL unit3")
+        test = qa_utils.create_test(name="TL test3")
+        series = models.SpcSeries.objects.create(
+            unit=unit,
+            test=test,
+            derived_kind=models.SpcSeries.KIND_RAW,
+            slug=f"u{unit.number}:{test.slug}:raw",
+            name=test.name,
+            tier="daily",
+        )
+        tol = qa_utils.create_tolerance(
+            tol_type="absolute",
+            act_low=-8,
+            tol_low=-4,
+            tol_high=4,
+            act_high=8,
+        )
+        qa_utils.create_unit_test_info(unit=unit, test=test, tol=tol)
+        assert tolerance_forecast_levels(series) is None
+
+
+@pytest.mark.django_db
+class TestCentreOutOfBand:
+    """Task 1.1: the catalogue flag and fix_spc_bands candidates."""
+
+    def _machine(self, centre, verdict="ok"):
+        """A tracked clinical series with one stable segment at `centre` and
+        a stored instance verdict, plus a reference-relative band."""
+        unit = qa_utils.create_unit(name="COB unit")
+        cat, _ = qa_models.Category.objects.get_or_create(name="SPC tests")
+        user, _ = User.objects.get_or_create(
+            username="catalog_tests", defaults={"is_staff": True}
+        )
+        test = qa_models.Test.objects.create(
+            name=f"COB Dose Output {centre} {verdict}",
+            slug=f"cob_dose_output_{centre}_{verdict}".replace(".", "_"),
+            type="simple",
+            category=cat,
+            created_by=user,
+            modified_by=user,
+        )
+        test_list = qa_models.TestList.objects.filter(
+            name="Daily Constancy Check"
+        ).first()
+        if test_list is None:
+            test_list = qa_utils.create_test_list(name="Daily Constancy Check")
+        qa_utils.create_test_list_membership(test_list, test)
+        utc = qa_utils.create_unit_test_collection(unit=unit, test_collection=test_list)
+        series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))
+
+        reference = qa_utils.create_reference(name=f"COB ref {centre}", value=100.0)
+        tol = qa_utils.create_tolerance(
+            tol_type="absolute",
+            act_low=-1,
+            tol_low=-0.5,
+            tol_high=0.5,
+            act_high=1,
+        )
+        uti = qa_models.UnitTestInfo.objects.filter(unit=unit, test=test).first()
+        if uti is None:
+            uti = qa_utils.create_unit_test_info(
+                unit=unit, test=test, ref=reference, tol=tol
+            )
+        else:
+            uti.reference = reference
+            uti.tolerance = tol
+            uti.save()
+        tli = qa_utils.create_test_list_instance(
+            unit_test_collection=utc, work_completed=timezone.now()
+        )
+        ti = qa_utils.create_test_instance(
+            tli,
+            unit_test_info=uti,
+            value=centre,
+            work_completed=timezone.now(),
+            status=qa_utils.create_status(),
+        )
+        ti.pass_fail = verdict
+        ti.save(calculate_pass_fail=False)
+
+        start = timezone.now() - datetime.timedelta(days=60)
+        t = start
+        for i in range(30):
+            t = t + datetime.timedelta(days=1)
+            # the last point carries the instance so the stored verdicts
+            # resolve through SpcPoint.test_instance (the ingest linkage)
+            models.SpcPoint.objects.create(
+                series=series,
+                work_completed=t,
+                value_raw=centre,
+                value_clean=centre,
+                test_instance=ti if i == 29 else None,
+            )
+        from qatrack.spc.services.recompute import recompute_series
+
+        recompute_series(series)
+        return series
+
+    def test_passing_verdicts_out_of_band_is_flagged(self):
+        # centre 101.5 vs reference 100 with a +/-1 band: diff 1.5 > 1
+        series = self._machine(centre=101.5, verdict="ok")
+        from qatrack.spc.services.catalog import catalog_rows
+
+        rows = catalog_rows()
+        row = [r for r in rows if r["test_slug"] == series.test.slug][0]
+        assert row["flags"]["centre_out_of_band"] is True
+
+    def test_failing_verdicts_are_not_candidates(self):
+        # same geometry but myQA says action: a genuine violation, not a
+        # reference mismatch
+        series = self._machine(centre=101.5, verdict="action")
+        from qatrack.spc.services.catalog import catalog_rows, offset_band_candidates
+
+        rows = catalog_rows()
+        row = [r for r in rows if r["test_slug"] == series.test.slug][0]
+        assert row["flags"]["centre_out_of_band"] is False
+        assert all(
+            r["test_slug"] != series.test.slug
+            for r, _s, _c, _p in offset_band_candidates()
+        )
+
+    def test_candidate_proposal_recentres_reference(self):
+        series = self._machine(centre=101.5, verdict="ok")
+        from qatrack.spc.services.catalog import offset_band_candidates
+
+        candidates = offset_band_candidates()
+        match = [c for c in candidates if c[1].pk == series.pk]
+        assert len(match) == 1
+        row, _s, centre, proposal = match[0]
+        assert proposal["kind"] == "reference"
+        # band kept (width 2), re-centred on the reading: new ref = 101.5
+        assert proposal["suggested_reference"] == pytest.approx(101.5)
+        assert row["centre"] == pytest.approx(101.5)

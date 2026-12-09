@@ -69,6 +69,35 @@ SOURCE_NONE = ""
 #: how many trailing points the duration walk inspects
 _DURATION_LOOKBACK = 30
 
+#: an amber younger than this many consecutive sessions is acute (spc-
+#: triage-recalibration D2); held longer with no trend it is chronic — a
+#: band/baseline problem, not an alarm
+ACUTE_SESSIONS = 3
+
+
+def classify_acuity(status, forecast_state=None):
+    """'acute' | 'chronic' | None for a ClinicalStatus.
+
+    Acute: red (always headline — beyond the myQA action limit), or amber
+    that is new (within :data:`ACUTE_SESSIONS` consecutive sessions) or
+    carries a trending forecast state (amber/red). Chronic: amber held
+    longer than the acute window with a flat trend — the level is stable
+    but out of band, so the fix is a band/reference decision, not a page.
+    """
+    state = getattr(status, "state", "")
+    if state == STATE_RED:
+        return "acute"
+    if state != STATE_AMBER:
+        return None
+    trending = forecast_state in (
+        models.SpcForecast.STATE_AMBER,
+        models.SpcForecast.STATE_RED,
+    )
+    duration = getattr(status, "duration_sessions", 0) or 0
+    if trending or duration <= ACUTE_SESSIONS:
+        return "acute"
+    return "chronic"
+
 
 @dataclass
 class ClinicalStatus:

@@ -17,15 +17,19 @@ spec):
   since-date), "no crossing forecast" when every P(≤30 d) < 5 % and the trend
   is not distinguishable from zero, and "not forecast" for ineligible series.
 
-Levels come from the series' ``forecast_levels`` config (fractions, default
-[0.01, 0.02, 0.03]: the first level early-warns, the second acts). Refresh
-triggers (weekly schedule, nightly pass) are orchestrated by task 5.5.
+Levels come from the series' clinical action levels when a valid QATrack+
+tolerance exists on the unit/test (the TG-142-derived myQA band; D3 of
+spc-triage-recalibration), falling back to the series' ``forecast_levels``
+config (fractions, default [0.01, 0.02, 0.03]: the first level early-warns,
+the second acts). The provenance is recorded on the stored selection dict.
+Refresh triggers (weekly schedule, nightly pass) are orchestrated by task 5.5.
 """
 
 import logging
 
 from django.utils import timezone
 
+from qatrack.qa.models import UnitTestInfo
 from qatrack.spc import models
 from qatrack.spc.engine import forecast as fc_engine
 
@@ -61,6 +65,50 @@ def _open_segment(series):
 
 def _get_row(series):
     return series.forecasts.order_by("-as_of").first()
+
+
+def tolerance_forecast_levels(series):
+    """(early_level, action_level) in reading units from the unit/test's
+    tolerance — the TG-142-derived clinical action band (D3).
+
+    QATrack+ tolerances are offsets from the UTI reference
+    (``float_pass_fail`` compares ``diff = value - reference`` against the
+    band), so raw levels are ``reference + band``; percent-type bands convert
+    at the reference. Levels are |value| magnitudes, the convention the
+    crossing machinery uses; the upper bounds are used when both sides
+    exist. Returns None (caller falls back to sigma multiples) when the
+    series has no test, no tolerance/reference, degenerate width, or a
+    missing upper bound.
+    """
+    if series.test_id is None or series.unit_id is None:
+        return None
+    uti = (
+        UnitTestInfo.objects.filter(unit_id=series.unit_id, test_id=series.test_id)
+        .select_related("tolerance", "reference")
+        .first()
+    )
+    if uti is None or uti.tolerance is None or uti.reference is None:
+        return None
+    tol = uti.tolerance
+    ref = uti.reference.value
+    if ref in (None, 0):
+        return None
+    if tol.act_high is None or tol.tol_high is None:
+        return None
+    present = [v for v in (tol.act_low, tol.tol_low, tol.act_high) if v is not None]
+    if len(present) == 3 and tol.act_high <= tol.act_low:
+        return None  # degenerate band
+
+    def _raw(offset):
+        if tol.type == "percent":
+            return abs(ref * (1.0 + float(offset) / 100.0))
+        return abs(ref + float(offset))
+
+    early_level = _raw(tol.tol_high)
+    action_level = _raw(tol.act_high)
+    if action_level <= early_level:
+        early_level, action_level = action_level, early_level
+    return early_level, action_level
 
 
 def _save_row(series, row, state, insufficient_since=None):
@@ -154,12 +202,25 @@ def refresh_series_forecast(series, force=False, seed=0, start_date=None):
     key = _segment_key(segment)
 
     existing = _get_row(series)
+    resolved = tolerance_forecast_levels(series)
+    if resolved is not None:
+        early_level, action_level = resolved
+        levels = [early_level, action_level]
+        provenance = "tolerance"
+    else:
+        levels = list(series.forecast_levels or DEFAULT_FORECAST_LEVELS)
+        early_level, action_level = levels[0], (
+            levels[1] if len(levels) > 1 else levels[0]
+        )
+        provenance = "sigma_fallback"
     reusable = (
         existing is not None
         and not force
         and existing.selection
         and existing.selection.get("segment") == key
         and existing.levels
+        # a corrected tolerance changes the resolution — recompute it
+        and existing.selection.get("levels") == levels
     )
     if reusable:
         return existing  # same era, already computed: zero work
@@ -175,8 +236,6 @@ def refresh_series_forecast(series, force=False, seed=0, start_date=None):
             insufficient_since=segment.valid_from.date(),
         )
 
-    levels = list(series.forecast_levels or DEFAULT_FORECAST_LEVELS)
-    early_level, action_level = levels[0], (levels[1] if len(levels) > 1 else levels[0])
     rng_seed = (
         existing.seed if existing is not None and existing.seed else seed
     ) or seed
@@ -210,6 +269,7 @@ def refresh_series_forecast(series, force=False, seed=0, start_date=None):
         "levels": levels,
         "action_level": action_level,
         "early_level": early_level,
+        "levels_provenance": provenance,
         "no_crossing_forecast": no_crossing,
     }
     row.backtest = scores
