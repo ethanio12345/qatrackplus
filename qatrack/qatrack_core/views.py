@@ -44,6 +44,19 @@ def homepage(request):
             cache.set(key, context, HOME_TREES_CACHE_TTL)
         except Exception:  # unpicklable tree payload — render uncached
             logger.warning("homepage tree cache set failed", exc_info=True)
+
+    # the SPC beam-status strip (spc-triage-recalibration 4.1): the Level-1
+    # glance rides the page physicists already open — never blocks the
+    # homepage (any failure renders the page without the strip)
+    strip = None
+    try:
+        from qatrack.spc.views import status_strip_context, user_can_view_charts
+
+        if user_can_view_charts(request.user):
+            strip = status_strip_context()
+    except Exception:
+        logger.warning("status strip unavailable", exc_info=True)
+    context["strip"] = strip
     return render(request, "homepage.html", context)
 
 

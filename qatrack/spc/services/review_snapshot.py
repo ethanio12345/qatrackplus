@@ -19,6 +19,7 @@ from qatrack.spc.services import inference as inference_service
 from qatrack.spc.services.clinical import (
     STATE_AMBER,
     STATE_RED,
+    classify_acuity,
     clinical_statuses,
 )
 from qatrack.spc.services.lanes import lane_series_pks
@@ -227,8 +228,21 @@ def review_context(class_unit_types=None):
             heatmap.append(stat)
     heatmap.sort(key=lambda s: -max((abs(z) for z in s.deviations.values()), default=0))
 
+    # triage split (spc-triage-recalibration D2): acute red/amber stays in
+    # the headline; chronic (held flat beyond the acute window) moves to the
+    # band-problem queue. Forecast rows whose series carry no clinical
+    # status are pure trend alerts — acute by definition.
+    clinical_st = clinical_statuses([r.series for r in red_amber])
+    chronic = []
+    headline = []
+    for row in red_amber:
+        st = clinical_st.get(row.series_id)
+        acuity = classify_acuity(st, row.state) if st is not None else "acute"
+        (chronic if acuity == "chronic" else headline).append(row)
+
     return {
-        "red_amber": red_amber,
+        "red_amber": headline,
+        "chronic_band_problems": chronic,
         "buckets": buckets,
         "noise_changed": noise_changed,
         "filtered_summary": filtered_summary,

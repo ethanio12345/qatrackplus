@@ -119,6 +119,7 @@ class DashboardConfig:
     matrix: dict  # class slug -> [{label, patterns}] sentinel columns
     lanes: dict  # scope area name -> "clinical" | "mpc" (unknown → clinical)
     amber_rule: dict  # the recorded daily statistical amber rule (task 2.4)
+    review_tiers: dict  # diagnostic/sentinel name regexes (triage-recal D5)
 
 
 def _fnmatch_to_regex(pattern):
@@ -154,7 +155,9 @@ def load_dashboard_config(path=None):
     (anything unmatched is "secondary"); ``matrix`` maps class slug → the
     sentinel columns shown on the landing page's machine × metric matrix;
     ``lanes`` maps scope area name → "clinical" | "mpc" (change
-    spc-clinical-boards, design D1 — presentation-only lane split).
+    spc-clinical-boards, design D1 — presentation-only lane split);
+    ``review_tiers`` maps diagnostic/sentinel → name regexes (change
+    spc-triage-recalibration, design D5 — unknown families are supporting).
     """
     raw = yaml.safe_load((path or SCOPE_YAML).read_text(encoding="utf-8"))
     dash = raw.get("dashboard", {}) or {}
@@ -174,6 +177,7 @@ def load_dashboard_config(path=None):
         matrix=dict(dash.get("matrix", {}) or {}),
         lanes=dict(dash.get("lanes", {}) or {}),
         amber_rule=dict(dash.get("amber_rule", {}) or {}),
+        review_tiers=dict(dash.get("review_tiers", {}) or {}),
     )
 
 
@@ -226,6 +230,47 @@ def amber_rule(config=None):
             explicit_consecutive = 1
     record["consecutive"] = int(explicit_consecutive or 1)
     return record
+
+
+#: default tier for families with no configured pattern (design D5: unknown
+#: families stay visible on the machine page)
+TIER_SUPPORTING = "supporting"
+_TIER_CACHE: dict = {}
+
+
+def review_tier(name, config=None):
+    """'sentinel' | 'supporting' | 'diagnostic' for a series/test name.
+
+    Case-insensitive regexes under ``dashboard.review_tiers`` in scope.yaml
+    (diagnostic checked first — an inflection-point series mentioning
+    'position' must not sentinel-match on a substring). Unknown names are
+    supporting so new families stay visible on the machine page.
+    """
+    if config is None:
+        key = "_live"
+        tiers = _TIER_CACHE.get(key)
+        if tiers is None:
+            cfg = load_dashboard_config()
+            tiers = cfg.review_tiers or {}
+            _TIER_CACHE[key] = tiers
+    else:
+        tiers = config.review_tiers or {}
+    import re
+
+    name = str(name or "")
+    if re.search(str(tiers.get("diagnostic", "")), name, re.I):
+        return "diagnostic"
+    if re.search(str(tiers.get("sentinel", "")), name, re.I):
+        return "sentinel"
+    return TIER_SUPPORTING
+
+
+def series_review_tier(series):
+    """The review tier of a SpcSeries: its test name when raw, else the
+    series name (derived series carry the family in their name)."""
+    if series.test_id is not None and series.test is not None:
+        return review_tier(series.test.name)
+    return review_tier(series.name)
 
 
 def dashboard_class_for(unit_type_name):

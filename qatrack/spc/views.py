@@ -50,11 +50,11 @@ from qatrack.qa import models as qa_models
 from qatrack.spc import charting, models, scope
 from qatrack.spc.engine import forecast as fc_engine
 from qatrack.spc.reference import load_reference, reference_for
-from qatrack.spc.scope import load_dashboard_config
+from qatrack.spc.scope import load_dashboard_config, series_review_tier
 from qatrack.spc.services import events as events_service
 from qatrack.spc.services import review_snapshot as review_snapshot_service
-from qatrack.spc.services.catalog import catalog_rows
-from qatrack.spc.services.clinical import clinical_statuses
+from qatrack.spc.services.catalog import catalog_rows, offset_band_candidates
+from qatrack.spc.services.clinical import classify_acuity, clinical_statuses
 from qatrack.spc.services.coverage import area_map
 from qatrack.spc.services.inference import coincidence_scan, local_date
 from qatrack.spc.services.lanes import lane_series_pks
@@ -331,12 +331,22 @@ def _clinical_rows(series_rows):
         row.clinical_as_of = st.as_of if st else None
         row.clinical_flags = st.flags_90d if st else 0
         row.clinical_stale = st.stale if st else False
+        # triage-recalibration: review tier + acuity gate the headline
+        row.review_tier = series_review_tier(row)
+        row.acuity = classify_acuity(st, row.forecast_state) if st else None
     return statuses
+
+
+#: display tier rank: sentinels first, then supporting; diagnostic last —
+#: machine-level state is the worst ACUTE state over sentinel series, with
+#: supporting as the fallback when a machine tracks no sentinel (design D5)
+_TIER_RANK = {"sentinel": 0, "supporting": 1, "diagnostic": 2}
 
 
 def _machine_board(series_rows, statuses):
     """Machine-level clinical board rows: worst clinical state across the
-    machine's series in the class, with the worst series' evidence."""
+    machine's sentinel-tier series (triage-recalibration: a diagnostic amber
+    can no longer amber a machine), with the worst series' evidence."""
     machines = {}
     for row in series_rows:
         slot = machines.setdefault(
@@ -346,7 +356,18 @@ def _machine_board(series_rows, statuses):
         slot["series"].append(row)
     board = []
     for slot in machines.values():
-        ranked = sorted(slot["series"], key=lambda r: CLINICAL_RANK.get(r.clinical, 9))
+        rows = slot["series"]
+        sentinel_rows = [r for r in rows if r.review_tier == "sentinel"]
+        pool = (
+            sentinel_rows or [r for r in rows if r.review_tier == "supporting"] or rows
+        )
+        ranked = sorted(
+            pool,
+            key=lambda r: (
+                CLINICAL_RANK.get(r.clinical, 9),
+                -(1 if r.acuity == "acute" else 0),
+            ),
+        )
         worst = ranked[0]
         board.append(
             {
@@ -358,12 +379,16 @@ def _machine_board(series_rows, statuses):
                 "as_of": worst.clinical_as_of,
                 "flags": worst.clinical_flags,
                 "stale": worst.clinical_stale,
-                "n_red": sum(1 for r in slot["series"] if r.clinical == "red"),
-                "n_amber": sum(1 for r in slot["series"] if r.clinical == "amber"),
+                "worst_series": worst.name,
+                "worst_series_pk": worst.pk,
+                "n_red": sum(1 for r in rows if r.clinical == "red"),
+                "n_amber": sum(1 for r in rows if r.clinical == "amber"),
                 "n_not_applicable": sum(
-                    1 for r in slot["series"] if r.clinical == "not_applicable"
+                    1 for r in rows if r.clinical == "not_applicable"
                 ),
-                "n_stale": sum(1 for r in slot["series"] if r.clinical_stale),
+                "n_stale": sum(1 for r in rows if r.clinical_stale),
+                "n_chronic": sum(1 for r in rows if r.acuity == "chronic"),
+                "tier_source": worst.review_tier,
             }
         )
     board.sort(key=lambda m: (CLINICAL_RANK.get(m["state"], 9), m["unit_name"]))
@@ -385,6 +410,78 @@ UNIT_BOARD_CACHE_KEY = "spc_unit_board_context"
 UNIT_BOARD_CACHE_TTL = 60 * 10
 LOOKUP_CACHE_KEY = "spc_lookup_results"
 LOOKUP_CACHE_TTL = 60 * 10
+
+
+STRIP_CACHE_KEY = "spc_status_strip"
+STRIP_CACHE_TTL = 60 * 10
+WALL_CACHE_KEY = "spc_status_wall"
+GOVERNANCE_CACHE_KEY = "spc_governance"
+GOVERNANCE_CACHE_TTL = 60 * 60
+
+
+def _sentinel_rows():
+    """The clinical lane's sentinel-tier series rows (triage-recalibration
+    D5) — the beam-performance set the headline surfaces are built from."""
+    rows = list(_overview_queryset(lane="clinical"))
+    return [r for r in rows if series_review_tier(r) == "sentinel"]
+
+
+def status_strip_context():
+    """The homepage status strip's data (D6: rides the existing habit).
+
+    Level-1 glance: sentinel-tier series only — acute clinical items first,
+    then the quiet-machine count. Cached 10 min with count validation.
+    """
+    total = models.SpcSeries.objects.filter(enabled=True).count()
+    cached = cache.get(STRIP_CACHE_KEY)
+    if cached is not None and cached[0] == total:
+        return cached[1]
+
+    sentinel = _sentinel_rows()
+    statuses = clinical_statuses(sentinel)
+    flagged = []
+    n_red = n_amber = 0
+    for row in sentinel:
+        st = statuses.get(row.pk)
+        if st is None or st.state not in ("red", "amber"):
+            continue
+        acuity = classify_acuity(st, row.forecast_state) or "acute"
+        item = {
+            "unit_name": row.unit.name,
+            "series": row.name,
+            "series_pk": row.pk,
+            "state": st.state,
+            "acute": acuity == "acute",
+            "duration": st.duration_sessions,
+            "forecast_state": row.forecast_state,
+        }
+        if st.state == "red":
+            n_red += 1
+        else:
+            n_amber += 1
+        if acuity == "acute":
+            flagged.append(item)
+    machines = {row.unit_id for row in sentinel}
+    context = {
+        "n_machines": len(machines),
+        "n_quiet": len(
+            machines
+            - {
+                row.unit_id
+                for row in sentinel
+                if statuses.get(row.pk)
+                and statuses.get(row.pk).state in ("red", "amber")
+            }
+        ),
+        "flagged": flagged,
+        "n_red": n_red,
+        "n_amber": n_amber,
+        "n_trend_alerts": sum(
+            1 for row in sentinel if row.forecast_state in ("red", "amber")
+        ),
+    }
+    cache.set(STRIP_CACHE_KEY, (total, context), STRIP_CACHE_TTL)
+    return context
 
 
 @login_required
@@ -713,8 +810,136 @@ def leaf_bank(request, pk):
     return render(request, "spc/leaf_bank.html", context)
 
 
+def _sparkline_svg(values, width=220, height=36):
+    """A minimal inline sparkline (last values, normalised) — no chart
+    library, so the wall page stays a handful of kilobytes per machine."""
+    vals = [v for v in values if v is not None][-30:]
+    if len(vals) < 2:
+        return ""
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or 1.0
+    step = width / (len(vals) - 1)
+    pts = " ".join(
+        f"{i * step:.1f},{height - 2 - (v - lo) / span * (height - 4):.1f}"
+        for i, v in enumerate(vals)
+    )
+    return (
+        f'<svg width="{width}" height="{height}" aria-hidden="true">'
+        f'<polyline points="{pts}" fill="none" stroke="#e67e22" '
+        f'stroke-width="1.5"/></svg>'
+    )
+
+
 @login_required
 @xframe_options_sameorigin
+def status_wall(request):
+    """The always-on beam-status wall page (spc-triage-recalibration 4.2):
+    one dark row per machine — sentinel sparklines, engine state dots,
+    trend alerts, as-of/staleness. Sentinel tier only; cached 10 min."""
+    print("DEBUG wall request:", type(request))
+    if not user_can_view_charts(request.user):
+        return HttpResponseForbidden("SPC chart access required.")
+
+    total = models.SpcSeries.objects.filter(enabled=True).count()
+    cached = None if request.GET.get("fresh") else cache.get(WALL_CACHE_KEY)
+    if cached is not None and cached[0] == total:
+        return render(request, "spc/status_wall.html", cached[1])
+
+    sentinel = _sentinel_rows()
+    statuses = clinical_statuses(sentinel)
+    values_by_series = defaultdict(list)
+    for sid, value in (
+        models.SpcPoint.objects.filter(
+            series_id__in=[r.pk for r in sentinel], filtered=False
+        )
+        .order_by("work_completed")
+        .values_list("series_id", "value_clean")
+    ):
+        values_by_series[sid].append(value)
+
+    machines = defaultdict(list)
+    for row in sentinel:
+        st = statuses.get(row.pk)
+        machines[row.unit.name].append(
+            {
+                "name": row.name,
+                "pk": row.pk,
+                "energy": row.energy,
+                "state": st.state if st else "no_data",
+                "stale": st.stale if st else False,
+                "as_of": st.as_of if st else None,
+                "forecast_state": row.forecast_state,
+                "sparkline": _sparkline_svg(values_by_series.get(row.pk)),
+                "latest": values_by_series.get(row.pk, [None])[-1],
+            }
+        )
+    context = {
+        "machines": [
+            {"name": name, "series": rows} for name, rows in sorted(machines.items())
+        ],
+        "generated": timezone.now(),
+    }
+    cache.set(WALL_CACHE_KEY, (total, context), STRIP_CACHE_TTL)
+    return render(request, "spc/status_wall.html", context)
+
+
+@login_required
+@xframe_options_sameorigin
+def governance(request):
+    """The monthly governance page (spc-triage-recalibration 4.3, the El
+    Mouden pattern): aggregates only — completion, pass rates, unreviewed
+    sessions, service events, sentinel trend counts, band-problem queue.
+    Cached 1 hour."""
+    if not user_can_view_charts(request.user):
+        return HttpResponseForbidden("SPC chart access required.")
+
+    cached = cache.get(GOVERNANCE_CACHE_KEY)
+    if cached is not None:
+        return render(request, "spc/governance.html", cached)
+
+    month_ago = timezone.now() - datetime.timedelta(days=30)
+    verdict_counts = dict(
+        qa_models.TestInstance.objects.filter(
+            work_completed__gte=month_ago, pass_fail__isnull=False
+        )
+        .exclude(pass_fail="")
+        .values_list("pass_fail")
+        .annotate(n=Count("id"))
+    )
+    sessions_30d = qa_models.TestListInstance.objects.filter(
+        work_completed__gte=month_ago
+    ).count()
+    unreviewed = qa_models.TestListInstance.objects.filter(
+        all_reviewed=False, in_progress=False
+    ).count()
+    try:
+        from qatrack.service_log import models as sl_models
+
+        service_events_30d = sl_models.ServiceEvent.objects.filter(
+            date_time__gte=month_ago
+        ).count()
+    except Exception:
+        service_events_30d = None
+    sentinel = _sentinel_rows()
+    trend_alerts = sum(1 for r in sentinel if r.forecast_state in ("red", "amber"))
+    band_queue = len(offset_band_candidates())
+
+    context = {
+        "sessions_30d": sessions_30d,
+        "unreviewed": unreviewed,
+        "verdict_counts": verdict_counts,
+        "n_ok": verdict_counts.get(qa_models.OK, 0),
+        "n_tol": verdict_counts.get(qa_models.TOLERANCE, 0),
+        "n_action": verdict_counts.get(qa_models.ACTION, 0),
+        "service_events_30d": service_events_30d,
+        "trend_alerts": trend_alerts,
+        "band_queue": band_queue,
+        "generated": timezone.now(),
+    }
+    cache.set(GOVERNANCE_CACHE_KEY, context, GOVERNANCE_CACHE_TTL)
+    return render(request, "spc/governance.html", context)
+
+
 def lookup(request):
     """Series lookup (task 2.11): find any tracked series — including
     retired lists, hidden units and lanes outside the dashboard defaults —

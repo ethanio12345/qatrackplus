@@ -218,11 +218,9 @@ def catalog_rows(areas=None):
         flags.update(_band_flags(tol))
         flags["centre_out_of_band"] = (
             tol is not None
-            and _diff_out_of_band(
-                tol,
-                uti.reference.value if uti is not None else None,
-                series.seg_centre,
-            )
+            and uti is not None
+            and uti.reference is not None
+            and _diff_out_of_band(tol, uti.reference.value, series.seg_centre)
             and _recent_verdicts_pass(series)
         )
         if tol is not None:

@@ -1,0 +1,40 @@
+{% load i18n %}{% if strip %}
+<div class="panel panel-default" style="margin-bottom: 12px;">
+  <div class="panel-heading">
+    <h3 class="panel-title">
+      <i class="fa fa-area-chart fa-fw"></i>
+      {% trans "Beam status" %}
+      <small class="text-muted">{% trans "sentinel metrics — the clinical boards hold the detail" %}</small>
+      <span class="pull-right">
+        <a href="{% url 'spc:dashboard' %}">{% trans "clinical board" %}</a> ·
+        <a href="{% url 'spc:mpc-board' %}">MPC</a> ·
+        <a href="{% url 'spc:status-wall' %}">{% trans "wall" %}</a>
+      </span>
+    </h3>
+  </div>
+  <div class="panel-body">
+    {% if strip.flagged %}
+      <ul class="list-unstyled" style="margin-bottom: 6px;">
+        {% for item in strip.flagged %}
+          <li>
+            <span class="label {% if item.state == 'red' %}label-danger{% else %}label-warning{% endif %}">{{ item.state }}</span>
+            <strong>{{ item.unit_name }}</strong> — {{ item.series }}
+            {% if not item.acute %}<span class="text-muted">({% trans "chronic" %})</span>{% endif %}
+            <a class="btn btn-xs btn-default" href="{% url 'spc:series-chart' item.series_pk %}">{% trans "chart" %}</a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <span class="label label-success">{% trans "All quiet" %}</span>
+    {% endif %}
+    <span class="text-muted">
+      {% blocktrans with n=strip.n_quiet total=strip.n_machines %}
+        {{ n }} of {{ total }} machines quiet.
+      {% endblocktrans %}
+      {% if strip.n_trend_alerts %}
+        {% blocktrans with n=strip.n_trend_alerts %}{{ n }} trend alert(s).{% endblocktrans %}
+      {% endif %}
+    </span>
+  </div>
+</div>
+{% endif %}

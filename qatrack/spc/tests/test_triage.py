@@ -6,9 +6,13 @@ centre-out-of-band catalogue flag + candidates (task 1.1).
 """
 
 import datetime
+import io
+import re
 
 import pytest
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
+from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from qatrack.qa import models as qa_models
@@ -276,3 +280,210 @@ class TestCentreOutOfBand:
         # band kept (width 2), re-centred on the reading: new ref = 101.5
         assert proposal["suggested_reference"] == pytest.approx(101.5)
         assert row["centre"] == pytest.approx(101.5)
+
+
+@override_settings(ROOT_URLCONF="qatrack.urls")
+class TestStatusStrip(TestCase):
+    """4.1: the homepage beam-status strip (Level-1 glance)."""
+
+    @classmethod
+    def setUpTestData(cls):
+
+        cls.user = User.objects.create_user("stripview", "x@y.z", "pw")
+        cls.plain = User.objects.create_user("stripplain", "x@y.z", "pw")
+        cls.user.user_permissions.add(
+            Permission.objects.get(codename="can_view_charts")
+        )
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        for key in ("spc_status_strip", "spc_dashboard_context", "spc_status_wall"):
+            cache.delete(key)
+        cache.delete("qatrack_home_trees:%d:" % self.user.pk)
+        cache.delete("qatrack_home_trees:%d:" % self.plain.pk)
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        from django.core.cache import cache
+
+        for key in ("spc_status_strip", "spc_dashboard_context", "spc_status_wall"):
+            cache.delete(key)
+
+    def _quiet_machine(self):
+        unit = qa_utils.create_unit(name="STRIP quiet unit")
+        cat, _ = qa_models.Category.objects.get_or_create(name="SPC tests")
+        user, _ = User.objects.get_or_create(
+            username="catalog_tests", defaults={"is_staff": True}
+        )
+        test = qa_models.Test.objects.create(
+            name="STRIP 6MV Dose Output",
+            slug="strip_dose_output_quiet",
+            type="simple",
+            category=cat,
+            created_by=user,
+            modified_by=user,
+        )
+        test_list = qa_utils.create_test_list(name="Daily Constancy Check S")
+        qa_utils.create_test_list_membership(test_list, test)
+        utc = qa_utils.create_unit_test_collection(unit=unit, test_collection=test_list)
+        series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))
+        start = timezone.now() - datetime.timedelta(days=10)
+        t = start
+        for _ in range(12):
+            t = t + datetime.timedelta(days=1)
+            models.SpcPoint.objects.create(
+                series=series, work_completed=t, value_raw=100.0, value_clean=100.0
+            )
+        return series
+
+    def test_quiet_fleet_reads_all_quiet(self):
+        from qatrack.spc.views import status_strip_context
+
+        self._quiet_machine()
+        ctx = status_strip_context()
+        assert ctx["flagged"] == []
+        assert ctx["n_machines"] == 1
+
+    def test_homepage_renders_strip(self):
+        self._quiet_machine()
+        response = self.client.get("/")
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "Beam status" in html
+        assert "All quiet" in html
+
+    def test_homepage_without_permission_has_no_strip(self):
+        self.client.force_login(self.plain)
+        response = self.client.get("/")
+        assert response.status_code == 200
+        assert "Beam status" not in response.content.decode()
+
+
+@override_settings(ROOT_URLCONF="qatrack.urls")
+class TestSurfaces(TestCase):
+    """4.2/4.3: wall page + governance page + review coverage fix."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.contrib.auth.models import Group
+
+        cls.user = User.objects.create_user("surfview", "x@y.z", "pw")
+        cls.user.user_permissions.add(
+            Permission.objects.get(codename="can_view_charts")
+        )
+        cls.user.groups.add(Group.objects.get_or_create(name="Physicist")[0])
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        for key in (
+            "spc_status_strip",
+            "spc_dashboard_context",
+            "spc_status_wall",
+            "spc_governance",
+            "spc_review_context:all",
+            "spc_lane_series_pks:clinical",
+            "spc_lane_series_pks:mpc",
+        ):
+            cache.delete(key)
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        from django.core.cache import cache
+
+        for key in (
+            "spc_status_wall",
+            "spc_governance",
+            "spc_review_context:all",
+        ):
+            cache.delete(key)
+
+    def test_wall_page_renders_dark_rows(self):
+        unit = qa_utils.create_unit(name="WALL unit")
+        cat, _ = qa_models.Category.objects.get_or_create(name="SPC tests")
+        user, _ = User.objects.get_or_create(
+            username="catalog_tests", defaults={"is_staff": True}
+        )
+        test = qa_models.Test.objects.create(
+            name="WALL 6MV Dose Output",
+            slug="wall_dose_output",
+            type="simple",
+            category=cat,
+            created_by=user,
+            modified_by=user,
+        )
+        test_list = qa_utils.create_test_list(name="Daily Constancy Check W")
+        qa_utils.create_test_list_membership(test_list, test)
+        utc = qa_utils.create_unit_test_collection(unit=unit, test_collection=test_list)
+        series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))
+        start = timezone.now() - datetime.timedelta(days=10)
+        t = start
+        for i in range(12):
+            t = t + datetime.timedelta(days=1)
+            models.SpcPoint.objects.create(
+                series=series,
+                work_completed=t,
+                value_raw=100.0 + i * 0.01,
+                value_clean=100.0 + i * 0.01,
+            )
+        response = self.client.get(reverse("spc:status-wall"))
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "WALL unit" in html
+        assert "<polyline" in html  # the sparkline
+        assert "refresh" in html.lower()  # auto-refresh meta
+
+    def test_governance_renders_aggregates(self):
+        response = self.client.get(reverse("spc:governance"))
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert "Band-problem queue" in html
+        assert "QC sessions (30 d)" in html
+
+    def test_review_coverage_number_renders(self):
+        response = self.client.get(reverse("spc:review"))
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert re.search(
+            r"\(\d+ series tracked\)", html
+        ), "coverage series count must render as a number"
+        assert "{{ coverage.series }}" not in html
+
+
+@pytest.mark.django_db
+class TestFixSpcBandsCommand(TestCentreOutOfBand):
+    """Task 1.2: dry-run writes nothing; --apply writes the reference once."""
+
+    def _run(self, *args):
+        from django.core.management import call_command
+
+        out = io.StringIO()
+        call_command("fix_spc_bands", *args, stdout=out)
+        return out.getvalue()
+
+    def test_dry_run_writes_nothing(self):
+        series = self._machine(centre=101.5, verdict="ok")
+        output = self._run()
+        assert "DRY-RUN" in output
+        assert str(series.unit.name) in output
+        ref = qa_models.UnitTestInfo.objects.get(
+            unit=series.unit, test=series.test
+        ).reference
+        ref.refresh_from_db()
+        assert ref.value == 100.0  # untouched
+
+    def test_apply_writes_reference_and_is_idempotent(self):
+        series = self._machine(centre=101.5, verdict="ok")
+        output = self._run("--apply")
+        assert "WRITTEN" in output
+        ref = qa_models.UnitTestInfo.objects.get(
+            unit=series.unit, test=series.test
+        ).reference
+        ref.refresh_from_db()
+        assert ref.value == pytest.approx(101.5)
+        # the corrected reference puts the centre inside the band
+        assert abs(ref.value - 101.5) <= 1.0
+        # second run: the flag no longer fires (centre now in band)
+        output2 = self._run()
+        assert str(series.unit.name) not in output2

@@ -1,0 +1,62 @@
+{% load i18n %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="300">
+<title>{% trans "Beam status — wall" %}</title>
+<style>
+  body { background: #1b1b1f; color: #d8d8d8; font-family: "Helvetica Neue", Arial, sans-serif;
+         margin: 0; padding: 18px 26px; }
+  h1 { font-size: 22px; font-weight: 300; color: #f0f0f0; margin: 0 0 4px; }
+  .asof { color: #888; font-size: 12px; margin-bottom: 18px; }
+  .machine { background: #232329; border: 1px solid #333; border-radius: 8px;
+             padding: 10px 16px; margin-bottom: 14px; }
+  .machine h2 { font-size: 17px; font-weight: 600; color: #f0f0f0; margin: 2px 0 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { padding: 3px 10px; font-size: 14px; text-align: left; }
+  th { color: #777; font-weight: 400; border-bottom: 1px solid #333; }
+  a { color: #d8d8d8; text-decoration: none; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; }
+  .ok { background: #2e9e5b; } .warn { background: #e6a23c; } .action { background: #e05252; }
+  .no_data { background: #555; } .not_applicable { background: #555; }
+  .trend { color: #e6a23c; font-size: 12px; }
+  .stale { color: #e05252; font-size: 11px; border: 1px solid #e05252; padding: 0 5px; border-radius: 3px; }
+  .quiet { color: #2e9e5b; font-size: 13px; }
+  .val { color: #aaa; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>{% trans "Beam status" %}</h1>
+<div class="asof">{% trans "generated" %} {{ generated|date:"Y-m-d H:i" }} — {% trans "refreshes every 5 min; detail lives on the clinical boards" %}</div>
+
+{% for machine in machines %}
+  <div class="machine">
+    <h2>{{ machine.name }}</h2>
+    {% if machine.series %}
+    <table>
+      <tr><th></th><th>{% trans "sentinel" %}</th><th>{% trans "value" %}</th><th>{% trans "trend" %}</th><th>{% trans "as of" %}</th><th></th></tr>
+      {% for s in machine.series %}
+        <tr>
+          <td><span class="dot {{ s.state }}"></span></td>
+          <td><a href="{% url 'spc:series-chart' s.pk %}">{{ s.name }}</a></td>
+          <td class="val">{{ s.latest|floatformat:4 }}</td>
+          <td>
+            {% if s.forecast_state == "red" %}<span class="trend">▲ {% trans "trend alert (high)" %}</span>
+            {% elif s.forecast_state == "amber" %}<span class="trend">△ {% trans "trend alert (medium)" %}</span>
+            {% else %}<span class="quiet">—</span>{% endif %}
+          </td>
+          <td class="val">
+            {{ s.as_of|date:"Y-m-d"|default_if_none:"—" }}
+            {% if s.stale %}<span class="stale">{% trans "stale" %}</span>{% endif %}
+          </td>
+          <td>{{ s.sparkline|safe }}</td>
+        </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+      <span class="quiet">{% trans "no sentinel series" %}</span>
+    {% endif %}
+  </div>
+{% endfor %}
+</body>
+</html>

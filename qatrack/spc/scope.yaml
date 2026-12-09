@@ -198,6 +198,15 @@ dashboard:
     measured_mean_pct: 0.69
     measured_p90_pct: 1.44
     measured_populated_worst_pct: 2.44
+  # Review tiers (change spc-triage-recalibration, design D5): which metric
+  # families reach the headline surfaces. Sentinel = the beam-performance
+  # set (output, energy, flatness/symmetry aggregates) — drives machine-
+  # level state; supporting = everything unlisted; diagnostic = array
+  # sub-metrics and leaf/plan QA diagnostics — chart-level only. Patterns
+  # are case-insensitive regexes matched against the series/test name.
+  review_tiers:
+    diagnostic: "inflection|interstrip|leaf position|axb|shift\\b|penumbra|profile|winston|starshot"
+    sentinel: "output|energy|flatness|symmetry|uniformity|constancy|center|dose"
     measured_populated_worst_day: "2026-10-13"
   classes:
     treatment:

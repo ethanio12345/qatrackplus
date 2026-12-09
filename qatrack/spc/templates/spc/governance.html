@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load i18n %}
+
+{% block head_title %}{% trans "SPC — monthly governance" %}{% endblock %}
+
+{% block body %}
+<div class="row">
+  <div class="col-md-12">
+    <div class="page-header">
+      <h1>{% trans "Monthly governance" %}
+        <small>{% trans "QA program aggregates for the physics meeting" %}</small></h1>
+      <p class="text-muted">
+        {% trans "Trailing 30 days, aggregates only. Generated" %} {{ generated|date:"Y-m-d H:i" }}.
+      </p>
+    </div>
+
+    <div class="row" style="margin-bottom: 18px;">
+      <div class="col-md-2"><div class="panel panel-default"><div class="panel-body text-center">
+        <h3>{{ sessions_30d }}</h3><p class="text-muted">{% trans "QC sessions (30 d)" %}</p></div></div></div>
+      <div class="col-md-2"><div class="panel panel-default"><div class="panel-body text-center">
+        <h3>{{ n_ok }}</h3><p class="text-muted">{% trans "pass" %}</p></div></div></div>
+      <div class="col-md-2"><div class="panel panel-default"><div class="panel-body text-center">
+        <h3>{{ n_tol }}</h3><p class="text-muted">{% trans "tolerance" %}</p></div></div></div>
+      <div class="col-md-2"><div class="panel panel-default"><div class="panel-body text-center">
+        <h3>{{ n_action }}</h3><p class="text-muted">{% trans "action" %}</p></div></div></div>
+      <div class="col-md-2"><div class="panel panel-default"><div class="panel-body text-center">
+        <h3>{{ unreviewed }}</h3><p class="text-muted">{% trans "unreviewed sessions" %}</p></div></div></div>
+      <div class="col-md-2"><div class="panel panel-default"><div class="panel-body text-center">
+        <h3>{{ trend_alerts }}</h3><p class="text-muted">{% trans "sentinel trend alerts" %}</p></div></div></div>
+    </div>
+
+    <table class="table table-condensed" style="max-width: 700px;">
+      <tr><th>{% trans "Service events (30 d)" %}</th><td>{{ service_events_30d|default_if_none:"—" }}</td></tr>
+      <tr>
+        <th>{% trans "Band-problem queue" %}</th>
+        <td>
+          {{ band_queue }}
+          <span class="text-muted">— {% trans "series whose stable centre sits beyond their action band while myQA verdicts pass; run" %}
+          <code>fix_spc_bands</code> {% trans "for the reviewed correction list" %}.</span>
+        </td>
+      </tr>
+    </table>
+  </div>
+</div>
+{% endblock %}

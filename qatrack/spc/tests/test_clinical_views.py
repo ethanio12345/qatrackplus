@@ -173,7 +173,11 @@ class TestClassTableVocabulary(TestCase):
         row = _row_for(html, "V1 Chamber Output")
         assert ">red</span>" in row
         assert "myQA" in row
-        assert timezone_now().strftime("%Y-%m-%d") in row
+        # the template renders in the site timezone (America/Toronto): compare
+        # with localtime, not UTC — a raw UTC date fails 00:00-04:00 UTC
+        from django.utils import timezone
+
+        assert timezone.localdate(timezone_now()).strftime("%Y-%m-%d") in row
 
     def test_daily_statistical_amber_labelled(self):
         row = _row_for(self._html(), "V1 kV Dose Output")

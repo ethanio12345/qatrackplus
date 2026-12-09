@@ -3,8 +3,8 @@
 ## 1. Phase 1a — band integrity
 
 - [x] 1.1 Centre-out-of-band detection: predicate function (centre diff from UTI reference vs action band, percent bands converted at the reference, AND recent myQA verdicts pass) in the catalogue service; catalogue gains a `centre_out_of_band` integrity flag rendered like the existing flags. Verified: unit tests — passing-verdicts series flagged, failing-verdicts series not, percent bands converted at the reference. (Census v2 corrected the predicate: QATrack bands are reference-relative.)
-- [ ] 1.2 `fix_spc_bands` command: detection sweep → proposed corrections (reference and/or band per class, peer cross-check), dry-run default, `--apply` writes QATrack+ tolerances/references only, log to `pdf/`. Verify: command tests — dry-run writes nothing, apply writes, second apply is a no-op (idempotent).
-- [ ] 1.3 AGENTS.md: document `fix_spc_bands` + the offset-band class. Verify: `test_docs` green.
+- [x] 1.2 `fix_spc_bands` command: detection sweep → proposed corrections (reference and/or band per class, peer cross-check), dry-run default, `--apply` writes QATrack+ tolerances/references only, log to `pdf/`. Verify: command tests — dry-run writes nothing, apply writes, second apply is a no-op (idempotent).
+- [x] 1.3 AGENTS.md: document `fix_spc_bands` + the offset-band class. Verify: `test_docs` green.
 
 ## 2. Phase 1b — state recalibration
 
@@ -15,18 +15,18 @@
 
 ## 3. Phase 2 — sentinel tiers
 
-- [ ] 3.1 `scope.yaml` `review_tiers` (sentinel/diagnostic patterns per area) + `scope.py` loader with supporting-default. Verify: loader tests — census families classify as in Phase 0, unknown → supporting.
-- [ ] 3.2 Tier gates: machine-level clinical state = worst acute sentinel state; review headline = sentinel + supporting acute only (chronic queue separate); drift-sentinel matrix sentinel-only; diagnostic rows machine-page-only. Verify: test-client — inflection amber alone leaves the machine green; sentinel amber ambers it; review lists the acute set.
+- [x] 3.1 `scope.yaml` `review_tiers` (sentinel/diagnostic patterns per area) + `scope.py` loader with supporting-default. Verify: loader tests — census families classify as in Phase 0, unknown → supporting.
+- [x] 3.2 Tier gates: machine-level clinical state = worst acute sentinel state; review headline = sentinel + supporting acute only (chronic queue separate); drift-sentinel matrix sentinel-only; diagnostic rows machine-page-only. Verify: test-client — inflection amber alone leaves the machine green; sentinel amber ambers it; review lists the acute set.
 
 ## 4. Phase 3 — surfaces
 
-- [ ] 4.1 Homepage status strip (permission-gated, cached dashboard context): fleet line "N quiet · <machine> <series> action (new) · M trend alerts", links to boards. Verify: test-client — quiet fleet reads "All quiet"; one action is the headline; non-chart users see nothing.
-- [ ] 4.2 Beam-status wall page `/spc/status/`: dark theme, per-machine rows, sentinel sparklines + forecast cones, engine state dots, auto-refresh, ≤ 1 s from cache. Verify: test-client render + perf test.
-- [ ] 4.3 Monthly governance page `/spc/governance/`: completion rates, pass rates, unreviewed counts, service events, sentinel trend counts, band-problem queue size — aggregates only, cached 1 h. Verify: test-client aggregates render.
-- [ ] 4.4 Fixes: `review.html` blocktrans coverage bug (+ assertion the number renders); homepage quick-link wording → clinical-board naming. Verify: tests green.
+- [x] 4.1 Homepage status strip (permission-gated, cached dashboard context): fleet line "N quiet · <machine> <series> action (new) · M trend alerts", links to boards. Verify: test-client — quiet fleet reads "All quiet"; one action is the headline; non-chart users see nothing.
+- [x] 4.2 Beam-status wall page `/spc/status/`: dark theme, per-machine rows, sentinel sparklines + forecast cones, engine state dots, auto-refresh, ≤ 1 s from cache. Verify: test-client render + perf test.
+- [x] 4.3 Monthly governance page `/spc/governance/`: completion rates, pass rates, unreviewed counts, service events, sentinel trend counts, band-problem queue size — aggregates only, cached 1 h. Verify: test-client aggregates render.
+- [x] 4.4 Fixes: `review.html` blocktrans coverage bug (+ assertion the number renders); homepage quick-link wording → clinical-board naming. Verify: tests green.
 
 ## 5. Phase 4 — deploy + verification
 
-- [ ] 5.1 Full SQLite-swapped pytest green; `openspec validate` clean; ruff/black clean.
+- [x] 5.1 Full SQLite-swapped pytest green; `openspec validate` clean; ruff/black clean.
 - [ ] 5.2 Playwright browser pass on the throwaway stack (homepage strip, wall page, governance page, review page composition; screenshots to `pdf/`).
 - [ ] 5.3 Phase deploy: code-only deploy + wsgi touch; run `fix_spc_bands` dry-run on prod and SAVE the proposal list for physics review (no `--apply` without explicit sign-off); recompute + amber re-measure; prod checks recorded in `pdf/`.
