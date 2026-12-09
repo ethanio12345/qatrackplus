@@ -1,0 +1,32 @@
+# Tasks — spc-triage-recalibration
+
+## 1. Phase 1a — band integrity
+
+- [ ] 1.1 Offset-band detection: predicate function (centre outside act band, percent-converted, AND last-3 myQA verdicts pass) in the catalogue service; catalogue gains an `offset-band` integrity flag rendered like the existing flags. Verify: unit tests — passing-verdicts series flagged, failing-verdicts series not, percent bands converted before comparison.
+- [ ] 1.2 `fix_spc_bands` command: detection sweep → proposed corrections (offset to centre, width preserved, peer cross-check ≥2 same-family peers), dry-run default, `--apply` writes QATrack+ tolerances only, log to `pdf/`. Verify: command tests — dry-run writes nothing, apply writes, second apply is a no-op (idempotent).
+- [ ] 1.3 AGENTS.md: document `fix_spc_bands` + the offset-band class. Verify: `test_docs` green.
+
+## 2. Phase 1b — state recalibration
+
+- [ ] 2.1 Warn = Nelson pattern only: `recompute.py` status gate drops bare `ewma_breach` from warn (EWMA stays persisted + drawn; nelson rules unchanged). Verify: unit tests — 8-point run warns, 2σ point warns, ewma-only breach stays ok, action unchanged for 3σ/CUSUM.
+- [ ] 2.2 Acute/chronic derivation at assembly time (clinical service helper): acute = status within last 3 sessions OR trending forecast state; chronic otherwise. Verify: unit tests on synthetic statuses.
+- [ ] 2.3 Forecast levels from validated clinical bands: `forecasting.py` resolves action/early-warning levels from the unit/test tolerance (percent conversion at current level; absolute as-is) with sigma fallback + provenance in the stored selection dict. Verify: unit tests — tolerance-derived levels, percent conversion, offset-band-flagged fallback.
+- [ ] 2.4 Prod recompute + `spc_amber_rate` re-measure after retuning; record in `scope.yaml` `dashboard.amber_rule`. Verify: census re-run shows warn ≤ ~400 on the MPC lane; amber rule re-confirmed within budget.
+
+## 3. Phase 2 — sentinel tiers
+
+- [ ] 3.1 `scope.yaml` `review_tiers` (sentinel/diagnostic patterns per area) + `scope.py` loader with supporting-default. Verify: loader tests — census families classify as in Phase 0, unknown → supporting.
+- [ ] 3.2 Tier gates: machine-level clinical state = worst acute sentinel state; review headline = sentinel + supporting acute only (chronic queue separate); drift-sentinel matrix sentinel-only; diagnostic rows machine-page-only. Verify: test-client — inflection amber alone leaves the machine green; sentinel amber ambers it; review lists the acute set.
+
+## 4. Phase 3 — surfaces
+
+- [ ] 4.1 Homepage status strip (permission-gated, cached dashboard context): fleet line "N quiet · <machine> <series> action (new) · M trend alerts", links to boards. Verify: test-client — quiet fleet reads "All quiet"; one action is the headline; non-chart users see nothing.
+- [ ] 4.2 Beam-status wall page `/spc/status/`: dark theme, per-machine rows, sentinel sparklines + forecast cones, engine state dots, auto-refresh, ≤ 1 s from cache. Verify: test-client render + perf test.
+- [ ] 4.3 Monthly governance page `/spc/governance/`: completion rates, pass rates, unreviewed counts, service events, sentinel trend counts, band-problem queue size — aggregates only, cached 1 h. Verify: test-client aggregates render.
+- [ ] 4.4 Fixes: `review.html` blocktrans coverage bug (+ assertion the number renders); homepage quick-link wording → clinical-board naming. Verify: tests green.
+
+## 5. Phase 4 — deploy + verification
+
+- [ ] 5.1 Full SQLite-swapped pytest green; `openspec validate` clean; ruff/black clean.
+- [ ] 5.2 Playwright browser pass on the throwaway stack (homepage strip, wall page, governance page, review page composition; screenshots to `pdf/`).
+- [ ] 5.3 Phase deploy: code-only deploy + wsgi touch; run `fix_spc_bands` dry-run on prod and SAVE the proposal list for physics review (no `--apply` without explicit sign-off); recompute + amber re-measure; prod checks recorded in `pdf/`.
