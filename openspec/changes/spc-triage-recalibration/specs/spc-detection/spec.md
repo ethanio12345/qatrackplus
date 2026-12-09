@@ -40,6 +40,10 @@ with counts shown on summary surfaces.
 - **WHEN** successive values sit consistently on one side of the centre and the CUSUM crosses its decision interval
 - **THEN** the affected points are stored with status action
 
+#### Scenario: Small sustained drift is caught by time-weighted rules
+- **WHEN** successive values sit consistently on one side of the centre but within the three-sigma limits
+- **THEN** the CUSUM rule marks the affected points action when its decision interval is crossed, and the EWMA statistic and band remain visible on the series chart as analytics
+
 #### Scenario: Bare EWMA breach alone no longer warns
 - **WHEN** the EWMA statistic crosses its converged limit while the latest raw point lies within one sigma of the centre and no Nelson pattern is present
 - **THEN** the point is stored with status ok, the EWMA breach remains visible on the series chart, and the series is not presented as warn on any board

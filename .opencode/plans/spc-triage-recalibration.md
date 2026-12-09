@@ -73,26 +73,22 @@ Output: `pdf/spc_triage_census.log` (prod, read-only via settings dance).
    trending. The all-linacs-amber effect comes from "worst series per
    machine" OR-ing over diagnostic-tier rows. → Sentinel tiers fix the
    machine rows; review page PPV goes 1/12 → ~4/5.
-3. **Band integrity is broken at scale (TG-142 prerequisite)**: 550 of 1,352
-   banded clinical series have segment centres beyond their action bands
-   even after percent-band conversion. Two classes, confirmed by samples:
-   - **Offset-band import bug**: absolute readings (~100-centred: Jaw
-     position 100.5, outputs ~100.8) vs zero-centred imported bands (±1, ±2)
-     — myQA delta bands imported without the reading offset.
-   - **Unit/offset mismatches on diagnostic metrics**: inflection point
-     centre −24 vs ±2 band; penumbra 7.4 vs ±6; interstrip 0.354 vs 0.05;
-     Sr-90 CPM 32 vs ±5.
-   → New **Phase 1a** required (below) before forecast levels can default
-   from TG-142 bands.
-
-### Phase 1a — Band-integrity audit + correction (NEW)
-- Detection (auto): centre outside act band AND recent stored myQA verdicts
-  pass → offset-band candidate (the exact census predicate).
-- `fix_spc_bands` command (dry-run default, fix_myqa_onesided pattern):
-  propose corrected bands (offset to reading scale, width preserved) with
-  peer/family cross-checks; `--apply` writes QATrack tolerances only.
-- Catalogue gains an `offset-band` integrity flag; invalid bands never feed
-  forecast levels.
+3. **Reference/band mismatches — CORRECTED CENSUS (v2)**: the first
+   comparison (raw value vs band) was wrong twice — QATrack tolerances are
+   OFFSETS FROM THE UTI REFERENCE (`float_pass_fail` compares
+   `diff = value − reference` against the band). Redone correctly:
+   **45 of 1,353 banded series beyond action, 41 beyond tolerance** (6%).
+   The samples show three genuine classes:
+   - **Convention-mismatched references**: myQA-style ~100-centred Symmetry
+     readings vs references near 0 (6MV Symmetry inline centre 100.75 vs
+     ref 0.21 ±2 → permanent phantom action by QATrack math).
+   - **Stale references**: Field Width 193.7 vs ref 49.8; Inflection Point
+     −24.5 vs ref −99.9 (the DQA3 nominal moved, reference never refreshed).
+   - **Decommissioned-unit junk**: LA414/LA512 outputs 21% off reference.
+   → Phase 1a reframed: catalogue flag `centre_out_of_band` (diff-vs-
+   reference predicate + myQA-passes condition); `fix_spc_bands` proposes
+   REFERENCE (and band) corrections per class — reviewed dry-run; flagged
+   series never feed forecast levels.
 
 ### Phase 1 — Engine state recalibration
 - `monitor.py`/`recompute.py`: WE-pattern warn (2σ point, 8-run, 6-trend — reuse

@@ -2,8 +2,8 @@
 
 ## 1. Phase 1a — band integrity
 
-- [ ] 1.1 Offset-band detection: predicate function (centre outside act band, percent-converted, AND last-3 myQA verdicts pass) in the catalogue service; catalogue gains an `offset-band` integrity flag rendered like the existing flags. Verify: unit tests — passing-verdicts series flagged, failing-verdicts series not, percent bands converted before comparison.
-- [ ] 1.2 `fix_spc_bands` command: detection sweep → proposed corrections (offset to centre, width preserved, peer cross-check ≥2 same-family peers), dry-run default, `--apply` writes QATrack+ tolerances only, log to `pdf/`. Verify: command tests — dry-run writes nothing, apply writes, second apply is a no-op (idempotent).
+- [x] 1.1 Centre-out-of-band detection: predicate function (centre diff from UTI reference vs action band, percent bands converted at the reference, AND recent myQA verdicts pass) in the catalogue service; catalogue gains a `centre_out_of_band` integrity flag rendered like the existing flags. Verified: unit tests — passing-verdicts series flagged, failing-verdicts series not, percent bands converted at the reference. (Census v2 corrected the predicate: QATrack bands are reference-relative.)
+- [ ] 1.2 `fix_spc_bands` command: detection sweep → proposed corrections (reference and/or band per class, peer cross-check), dry-run default, `--apply` writes QATrack+ tolerances/references only, log to `pdf/`. Verify: command tests — dry-run writes nothing, apply writes, second apply is a no-op (idempotent).
 - [ ] 1.3 AGENTS.md: document `fix_spc_bands` + the offset-band class. Verify: `test_docs` green.
 
 ## 2. Phase 1b — state recalibration

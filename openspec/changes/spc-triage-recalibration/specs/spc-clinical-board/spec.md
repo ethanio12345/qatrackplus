@@ -10,21 +10,23 @@ beam-status wall page, and the monthly governance page.
 
 ### Requirement: Band integrity audit and correction
 
-The tolerance catalogue SHALL flag offset-band mismatches: a series whose
-segment centre lies beyond its action band while recent stored myQA verdicts
-pass indicates a myQA delta band imported without the reading offset (or a
-unit mismatch). A `fix_spc_bands` command SHALL detect candidates, propose
-offset-corrected bands preserving width, cross-check against peer series of
-the same family, and SHALL be dry-run by default — QATrack+ tolerances are
-written only on explicit `--apply`. Offset-band-flagged series SHALL never
-feed forecast-crossing levels.
+The tolerance catalogue SHALL flag `centre_out_of_band`: a series whose open
+segment centre, taken as a difference from the unit/test reference (percent
+bands converted at the reference), lies beyond its action band while recent
+stored myQA verdicts pass — distinguishing stale or convention-mismatched
+references (a symmetry series centred near 100 against a reference near 0)
+from genuine violations. A `fix_spc_bands` command SHALL list candidates
+with reference, band, centre and the peer cross-check, propose corrections
+(reference and/or band), and SHALL be dry-run by default — QATrack+
+tolerances and references are written only on explicit `--apply`.
+Flagged series SHALL never feed forecast-crossing levels.
 
-#### Scenario: Offset band is detected and proposed
-- **WHEN** a jaw-position series reads 100.5 against a zero-centred ±1 absolute band while myQA verdicts pass
-- **THEN** the dry-run proposes a band offset to the reading scale (99.5–101.5 preserving width) with the peer cross-check shown
+#### Scenario: Stale reference is detected and proposed
+- **WHEN** a symmetry series' centre sits near 100 against a reference near 0 with a ±2 band, while myQA verdicts pass
+- **THEN** the dry-run proposes a reference correction to the metric's nominal with the peer cross-check shown
 
 #### Scenario: Apply requires explicit review
-- **WHEN** the physics review accepts the proposed bands
+- **WHEN** the physics review accepts the proposed corrections
 - **THEN** `--apply` writes only the accepted corrections and the catalogue flags clear on the next build
 
 ### Requirement: Fleet status strip
