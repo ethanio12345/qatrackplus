@@ -226,8 +226,10 @@ dashboard:
         - "Roos"
         - "BCHC Chamber / Electrometer"
   hidden_units:
-    - "LA414"      # decommissioned
-    - "LA512"      # decommissioned
+    - "LA414"      # decommissioned 2026-03
+    - "LA512"      # decommissioned 2024-07
+    - "CST15"      # retired — not in the SPC program (user directive 2026-12-11)
+    - "OBK15"      # retired — not in the SPC program
     - "TestLinac"  # test fixture units
     - "test"
 

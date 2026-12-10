@@ -17,7 +17,11 @@ from django.db.models import OuterRef, Subquery
 from qatrack.qa import models as qa_models
 from qatrack.qa.utils import get_internal_user
 from qatrack.spc import models as spc_models
-from qatrack.spc.scope import areas_for_lane, dashboard_class_for
+from qatrack.spc.scope import (
+    areas_for_lane,
+    dashboard_class_for,
+    hidden_units_q,
+)
 from qatrack.spc.services.coverage import area_map
 
 
@@ -185,7 +189,10 @@ def catalog_rows(areas=None):
     )
     series_qs = (
         spc_models.SpcSeries.objects.filter(
-            enabled=True, derived_kind=spc_models.SpcSeries.KIND_RAW, test__isnull=False
+            hidden_units_q(),
+            enabled=True,
+            derived_kind=spc_models.SpcSeries.KIND_RAW,
+            test__isnull=False,
         )
         .select_related("unit", "unit__type", "test")
         .annotate(

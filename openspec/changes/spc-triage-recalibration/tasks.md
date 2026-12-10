@@ -25,6 +25,8 @@
 - [x] 4.3 Monthly governance page `/spc/governance/`: completion rates, pass rates, unreviewed counts, service events, sentinel trend counts, band-problem queue size — aggregates only, cached 1 h. Verify: test-client aggregates render.
 - [x] 4.4 Fixes: `review.html` blocktrans coverage bug (+ assertion the number renders); homepage quick-link wording → clinical-board naming. Verify: tests green.
 
+- [x] 4.5 Decommissioned/retired machines out of every SPC surface (user directive 2026-12-11: "CST15 not needed"): `hidden_units` gains CST15 + OBK15; the tolerance catalogue and the band tools (catalog rows / fix_spc_bands candidates) now apply the hidden filter (they were the last leak paths — LA414/LA512 junk reached the dry-run list); MPC-board leaf links exclude hidden units. Lookup stays inclusive by spec (the audit surface — retired lists AND units remain findable there). Verify: catalogue/band-queue prod checks show no hidden-unit rows; tests cover exclusion + active-unit presence.
+
 ## 5. Phase 4 — deploy + verification
 
 - [x] 5.1 Full SQLite-swapped pytest green; `openspec validate` clean; ruff/black clean.

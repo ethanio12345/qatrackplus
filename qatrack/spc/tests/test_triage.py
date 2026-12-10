@@ -487,3 +487,53 @@ class TestFixSpcBandsCommand(TestCentreOutOfBand):
         # second run: the flag no longer fires (centre now in band)
         output2 = self._run()
         assert str(series.unit.name) not in output2
+
+
+@pytest.mark.django_db
+class TestHiddenUnitsExcluded:
+    """Decommissioned/retired machines stay out of the SPC surfaces
+    (user directive 2026-12-11: CST15 not needed; LA414/LA512 already)."""
+
+    def _unit_series(self, unit_name):
+        unit = qa_utils.create_unit(name=unit_name)
+        cat, _ = qa_models.Category.objects.get_or_create(
+            name="SPC tests", defaults={"slug": "spc_tests"}
+        )
+        user, _ = User.objects.get_or_create(
+            username="catalog_tests", defaults={"is_staff": True}
+        )
+        test = qa_models.Test.objects.create(
+            name=f"6MV Dose Output {unit_name}",
+            slug=f"do_{unit_name.split(':')[0].lower()}",
+            type="simple",
+            category=cat,
+            created_by=user,
+            modified_by=user,
+        )
+        test_list = qa_utils.create_test_list(name=f"Daily Constancy Check {unit_name}")
+        qa_utils.create_test_list_membership(test_list, test)
+        utc = qa_utils.create_unit_test_collection(unit=unit, test_collection=test_list)
+        series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))
+        return series
+
+    def test_decommissioned_units_absent_from_catalogue_and_band_tools(self):
+        from qatrack.spc.scope import load_dashboard_config
+        from qatrack.spc.services.catalog import catalog_rows, offset_band_candidates
+
+        hidden_prefixes = tuple(load_dashboard_config().hidden)
+        assert hidden_prefixes  # config carries the retirement list
+        # a series on a unit named like a decommissioned machine must be
+        # excluded from the catalogue and the band-problem tools
+        series = self._unit_series("LA414: H191733")
+        slugs = {r["test_slug"] for r in catalog_rows()}
+        assert series.test.slug not in slugs
+        assert all(c[1].pk != series.pk for c in offset_band_candidates())
+
+    def test_active_unit_still_present(self):
+        from qatrack.spc.services.catalog import catalog_rows
+
+        series = self._unit_series("ACTIVE: H200000")
+
+        rows = catalog_rows()
+        slugs = {r["test_slug"] for r in rows}
+        assert series.test.slug in slugs
