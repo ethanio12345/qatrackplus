@@ -29,4 +29,4 @@
 
 - [x] 5.1 Full SQLite-swapped pytest green; `openspec validate` clean; ruff/black clean.
 - [x] 5.2 Playwright browser pass on the throwaway stack (homepage strip, wall page, governance page, review page composition; screenshots to `pdf/`).
-- [ ] 5.3 Phase deploy: code-only deploy + wsgi touch; run `fix_spc_bands` dry-run on prod and SAVE the proposal list for physics review (no `--apply` without explicit sign-off); recompute + amber re-measure; prod checks recorded in `pdf/`.
+- [x] 5.3 Phase deploy: code-only deploy + wsgi touch; run `fix_spc_bands` dry-run on prod and SAVE the proposal list for physics review (no `--apply` without explicit sign-off); recompute + amber re-measure; prod checks recorded in `pdf/`.
