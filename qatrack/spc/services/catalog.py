@@ -82,7 +82,10 @@ def offset_band_candidates(areas=None):
     candidates = []
     for series in (
         spc_models.SpcSeries.objects.filter(
-            enabled=True, derived_kind=spc_models.SpcSeries.KIND_RAW, test__isnull=False
+            hidden_units_q(),
+            enabled=True,
+            derived_kind=spc_models.SpcSeries.KIND_RAW,
+            test__isnull=False,
         )
         .select_related("unit", "test")
         .annotate(
