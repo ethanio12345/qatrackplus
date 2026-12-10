@@ -813,6 +813,8 @@ def leaf_bank(request, pk):
 def _sparkline_svg(values, width=220, height=36):
     """A minimal inline sparkline (last values, normalised) — no chart
     library, so the wall page stays a handful of kilobytes per machine."""
+    if not values:
+        return ""
     vals = [v for v in values if v is not None][-30:]
     if len(vals) < 2:
         return ""
@@ -869,7 +871,7 @@ def status_wall(request):
                 "stale": st.stale if st else False,
                 "as_of": st.as_of if st else None,
                 "forecast_state": row.forecast_state,
-                "sparkline": _sparkline_svg(values_by_series.get(row.pk)),
+                "sparkline": _sparkline_svg(values_by_series.get(row.pk, [])),
                 "latest": values_by_series.get(row.pk, [None])[-1],
             }
         )
