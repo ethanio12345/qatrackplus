@@ -228,8 +228,11 @@ dashboard:
   hidden_units:
     - "LA414"      # decommissioned 2026-03
     - "LA512"      # decommissioned 2024-07
-    - "CST15"      # retired — not in the SPC program (user directive 2026-12-11)
-    - "OBK15"      # retired — not in the SPC program
+    - "CST15"      # retired (user directive 2026-12-11). No QATrack unit exists
+                   #   under this name — only legacy "Beam quality (kqqo)
+                   #   CST15-*" test-library names, which have no instances and
+                   #   no SPC series. Kept as a guard, not a working filter.
+                   #   OBK15 is CLINICAL (user correction 2026-12-11) — do not add.
     - "TestLinac"  # test fixture units
     - "test"
 
