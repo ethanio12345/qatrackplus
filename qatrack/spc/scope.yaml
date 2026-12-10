@@ -186,18 +186,19 @@ dashboard:
   # The daily statistical amber rule (change spc-clinical-boards, design D3),
   # measured with `spc_amber_rate` against the budget (mean ≤ 5% of eligible
   # daily series per data-day, populated-day worst ≤ 10%). Re-measured
-  # 2026-12-08 post-Phase-0-backfill over 180 days / 96 data-days / median
-  # 233 eligible series per day: mean 0.69%, p90 1.44%, populated worst
-  # 2.44% (2026-10-13) — within budget. Re-measure after any spc-engine 7.3
-  # CUSUM retuning.
+  # 2026-12-09 post-triage-recalibration (WE-pattern warn gate applied to
+  # all stored signals) over 180 days / 97 data-days / median 233 eligible
+  # series per day: mean 2.73%, p90 8.33%, populated worst 2.75% (2026-12-07)
+  # — within budget; limits_cusum_x3 also within budget but less sensitive.
+  # Re-measure after any spc-engine 7.3 CUSUM retuning.
   amber_rule:
     rule: limits_cusum_x2
     consecutive: 2
-    measured_on: "2026-12-08"
+    measured_on: "2026-12-09"
     window_days: 180
-    measured_mean_pct: 0.69
-    measured_p90_pct: 1.44
-    measured_populated_worst_pct: 2.44
+    measured_mean_pct: 2.73
+    measured_p90_pct: 8.33
+    measured_populated_worst_pct: 2.75
   # Review tiers (change spc-triage-recalibration, design D5): which metric
   # families reach the headline surfaces. Sentinel = the beam-performance
   # set (output, energy, flatness/symmetry aggregates) — drives machine-
