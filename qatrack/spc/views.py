@@ -838,7 +838,6 @@ def status_wall(request):
     """The always-on beam-status wall page (spc-triage-recalibration 4.2):
     one dark row per machine — sentinel sparklines, engine state dots,
     trend alerts, as-of/staleness. Sentinel tier only; cached 10 min."""
-    print("DEBUG wall request:", type(request))
     if not user_can_view_charts(request.user):
         return HttpResponseForbidden("SPC chart access required.")
 
