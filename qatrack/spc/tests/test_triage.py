@@ -490,6 +490,138 @@ class TestFixSpcBandsCommand(TestCentreOutOfBand):
 
 
 @pytest.mark.django_db
+class TestPercentBandProposals:
+    """Percent-band candidates (2026-12-11 physics review): a stable series
+    gets a reference proposal, a series whose live data scatters wider than
+    the band stays review-only (process problem, not a stale reference),
+    and a zero-width band can never be fixed by moving the reference."""
+
+    def _machine(self, values, act=(-2.0, -1.5, 1.5, 2.0), ref_value=100.0):
+        """A tracked clinical series with a percent band and a stable
+        segment built from `values` (chronological)."""
+        unit = qa_utils.create_unit(name="PCT unit")
+        cat, _ = qa_models.Category.objects.get_or_create(name="SPC tests")
+        user, _ = User.objects.get_or_create(
+            username="pct_tests", defaults={"is_staff": True}
+        )
+        test = qa_models.Test.objects.create(
+            name=f"PCT Dose Output {values[0]} {act[0]}",
+            slug=f"pct_dose_output_{act[0]}_{values[0]}".replace(".", "_").replace(
+                "-", "m"
+            ),
+            type="simple",
+            category=cat,
+            created_by=user,
+            modified_by=user,
+        )
+        test_list = qa_models.TestList.objects.filter(
+            name="Daily Constancy Check"
+        ).first()
+        if test_list is None:
+            test_list = qa_utils.create_test_list(name="Daily Constancy Check")
+        qa_utils.create_test_list_membership(test_list, test)
+        utc = qa_utils.create_unit_test_collection(unit=unit, test_collection=test_list)
+        series, _ = ensure_series(unit, test, resolve_series_spec(unit, utc, test))
+
+        reference = qa_utils.create_reference(
+            name=f"PCT ref {values[0]}", value=ref_value
+        )
+        tol = qa_utils.create_tolerance(
+            tol_type="percent",
+            act_low=act[0],
+            tol_low=act[1],
+            tol_high=act[2],
+            act_high=act[3],
+        )
+        uti = qa_models.UnitTestInfo.objects.filter(unit=unit, test=test).first()
+        if uti is None:
+            uti = qa_utils.create_unit_test_info(
+                unit=unit, test=test, ref=reference, tol=tol
+            )
+        else:
+            uti.reference = reference
+            uti.tolerance = tol
+            uti.save()
+        tli = qa_utils.create_test_list_instance(
+            unit_test_collection=utc, work_completed=timezone.now()
+        )
+        ti = qa_utils.create_test_instance(
+            tli,
+            unit_test_info=uti,
+            value=values[-1],
+            work_completed=timezone.now(),
+            status=qa_utils.create_status(),
+        )
+        ti.pass_fail = "ok"
+        ti.save(calculate_pass_fail=False)
+
+        start = timezone.now() - datetime.timedelta(days=60)
+        t = start
+        for i, val in enumerate(values):
+            t = t + datetime.timedelta(days=1)
+            models.SpcPoint.objects.create(
+                series=series,
+                work_completed=t,
+                value_raw=val,
+                value_clean=val,
+                test_instance=ti if i == len(values) - 1 else None,
+            )
+        from qatrack.spc.services.recompute import recompute_series
+
+        recompute_series(series)
+        return series
+
+    def _proposal_for(self, series):
+        from qatrack.spc.services.catalog import offset_band_candidates
+
+        match = [c for c in offset_band_candidates() if c[1].pk == series.pk]
+        assert len(match) == 1, "series must be a candidate"
+        return match[0][3]
+
+    def test_stable_percent_series_gets_reference_proposal(self):
+        series = self._machine([102.4, 102.6] * 15)
+        proposal = self._proposal_for(series)
+        assert proposal["kind"] == "reference"
+        assert 102.0 < proposal["suggested_reference"] < 103.0
+        assert "scatter" in proposal["note"]
+
+    def test_scattered_percent_series_stays_review_only(self):
+        # swings ±3 around ~105: centre beyond the band, scatter wider too
+        series = self._machine([102.0, 108.0] * 15)
+        proposal = self._proposal_for(series)
+        assert proposal["kind"] == "review-only"
+        assert "physicist review" in proposal["note"]
+
+    def test_zero_width_band_stays_review_only(self):
+        series = self._machine([103.0] * 30, act=(0.0, 0.0, 0.0, 0.0))
+        proposal = self._proposal_for(series)
+        assert proposal["kind"] == "review-only"
+        assert "zero-width" in proposal["note"]
+
+    def test_thin_history_stays_review_only(self):
+        from qatrack.spc.services.catalog import (
+            _percent_band_proposal,
+            _recent_clean_values,
+        )
+
+        series = self._machine([102.5] * 30)
+        pts = list(
+            models.SpcPoint.objects.filter(series=series).order_by("-work_completed")
+        )
+        for p in pts[4:]:
+            p.delete()
+        assert len(_recent_clean_values(series)) == 4
+        tol = qa_models.UnitTestInfo.objects.get(
+            unit=series.unit, test=series.test
+        ).tolerance
+        proposal = _percent_band_proposal(
+            tol, series, centre=102.5, ref=100.0, row={"band": (-2.0, -1.5, 1.5, 2.0)}
+        )
+        assert proposal["kind"] == "review-only"
+        assert "fewer than 5" in proposal["note"]
+
+
+@pytest.mark.django_db
 class TestHiddenUnitsExcluded:
     """Decommissioned/retired machines stay out of the SPC surfaces
     (user directive 2026-12-11: CST15 not needed; LA414/LA512 already)."""

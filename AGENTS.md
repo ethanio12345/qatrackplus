@@ -404,7 +404,7 @@ verdicts and `myqa_validate` reports 0 tolerance diffs.
 | `spc_review_snapshot` | review page → `pdf/spc_review_snapshot.html` (drive mirror) |
 | `spc_coverage` | read-only per-area census of unanalysed readings (ingest catch-up verification, design D12) |
 | `spc_amber_rate` | read-only measurement of the candidate daily amber rules against the D3 budget; re-run after any CUSUM retuning or the Phase 0 catch-up |
-| `fix_spc_bands` | detect series whose stable centre sits beyond their action band while myQA verdicts pass (stale/convention-mismatched references) and propose reference corrections; dry-run by default, `--apply` writes QATrack+ references only. Log to `pdf/`. |
+| `fix_spc_bands` | detect series whose stable centre sits beyond their action band while myQA verdicts pass (stale/convention-mismatched references) and propose reference corrections; percent bands propose only when recent scatter fits the band (n≥5 — a scattered live process stays review-only), zero-width bands always review-only; dry-run by default, `--apply` writes QATrack+ references only. Log to `pdf/`. |
 | `spc_backtest_select` | weekly FULL backtest + model re-selection |
 | `setup_spc_schedules` | register ALL schedules idempotently (see below) |
 | `spc_align_state.sh` / `spc_realign_state.sh` | one-off full alignment scripts (fix rounds) — not part of operations |

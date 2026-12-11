@@ -10,6 +10,7 @@ Peer groups are (test, dashboard class): a band shape is compared against
 the modal shape of its group, so outlier units are flagged, not the majority.
 """
 
+import statistics
 from collections import Counter
 
 from django.db.models import OuterRef, Subquery
@@ -118,15 +119,16 @@ def offset_band_candidates(areas=None):
             "tol_type": tol.type,
             "band": (tol.act_low, tol.tol_low, tol.tol_high, tol.act_high),
         }
-        if tol.type == "percent":
+        if float(tol.act_high) == float(tol.act_low):
             proposal = {
                 "kind": "review-only",
                 "note": (
-                    "percent band with the centre beyond it — typically "
-                    "decommissioned-unit data; exclude from scope or "
-                    "retune manually"
+                    "zero-width action band — no reference value can satisfy "
+                    "it; set a real tolerance before anything else"
                 ),
             }
+        elif tol.type == "percent":
+            proposal = _percent_band_proposal(tol, series, centre, ref, row)
         else:
             # keep the band's width/shape, re-centre it on the stable reading
             half_width = (float(tol.act_high) - float(tol.act_low)) / 2.0
@@ -139,6 +141,68 @@ def offset_band_candidates(areas=None):
             }
         candidates.append((row, series, centre, proposal))
     return candidates
+
+
+def _recent_clean_values(series, n=12):
+    """The most recent clean point values for a series (newest first)."""
+    return list(
+        spc_models.SpcPoint.objects.filter(
+            series=series, filtered=False, value_clean__isnull=False
+        )
+        .order_by("-work_completed")
+        .values_list("value_clean", flat=True)[:n]
+    )
+
+
+def _percent_band_proposal(tol, series, centre, ref, row):
+    """Proposal for a percent band whose centre sits beyond it.
+
+    A reference move is only sound when the recent readings scatter well
+    inside the action band (2026-12-11 physics review): a stable series
+    gets re-centred (e.g. a new machine whose commissioning reference
+    never tracked its output), while a series whose LIVE data scatters
+    wider than the band has a measurement-process problem that no
+    reference value fixes — it stays review-only.
+    """
+    vals = _recent_clean_values(series)
+    half_band = (float(tol.act_high) - float(tol.act_low)) / 2.0 / 100.0
+    if len(vals) >= 5:
+        mean = statistics.fmean(vals)
+        scatter = statistics.pstdev(vals) / abs(mean) if mean else None
+        if scatter is not None and scatter <= half_band:
+            return {
+                "kind": "reference",
+                "current_reference": _round(ref),
+                "suggested_reference": _round(
+                    centre / (1.0 + (float(tol.act_high) + float(tol.act_low)) / 200.0)
+                ),
+                "band": row["band"],
+                "note": (
+                    f"percent band kept; reference moved to the stable centre "
+                    f"(recent scatter {scatter:.1%} fits inside the band)"
+                ),
+            }
+        detail = (
+            f"recent scatter {scatter:.0%} is wider than the band"
+            if scatter is not None
+            else "recent readings are not usable"
+        )
+        return {
+            "kind": "review-only",
+            "note": (
+                f"percent band with the centre beyond it and {detail} — the "
+                f"live measurement process scatters beyond tolerance; needs "
+                f"physicist review, not a reference move"
+            ),
+        }
+    return {
+        "kind": "review-only",
+        "note": (
+            "percent band with the centre beyond it but fewer than 5 recent "
+            "points — too thin to re-centre safely; review once the series "
+            "builds history"
+        ),
+    }
 
 
 def _round(value):
