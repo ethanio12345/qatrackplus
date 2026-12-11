@@ -35,3 +35,43 @@
 - [x] 5.1 Full SQLite-swapped pytest green; `openspec validate` clean; ruff/black clean.
 - [x] 5.2 Playwright browser pass on the throwaway stack (homepage strip, wall page, governance page, review page composition; screenshots to `pdf/`).
 - [x] 5.3 Phase deploy: code-only deploy + wsgi touch; run `fix_spc_bands` dry-run on prod and SAVE the proposal list for physics review (no `--apply` without explicit sign-off); recompute + amber re-measure; prod checks recorded in `pdf/`.
+
+## Final physicist review notes (2026-12-11, closing record)
+
+**Outcome.** MPC warn flood 1,598 → 177 (−89 %; every survivor Nelson-backed);
+clinical machine state = worst acute sentinel only (9 of 14 pre-change ambers
+were diagnostic-tier noise); review page splits acute headline vs chronic
+band-problem queue; amber rule `limits_cusum_x2` re-confirmed within budget
+(mean 2.73 %, populated-day worst 2.75 % vs 5/10 % budgets). New surfaces:
+homepage status strip, `/spc/status/` wall, `/spc/governance/`.
+
+**Band integrity — applied with physicist sign-off** ("fix all things like the
+rft output things; the fix band is fine"): 10 reference corrections written by
+`fix_spc_bands --apply` — 9 inflection-point series (LA524/LA224, ±99.9 → ±24.5
+convention mismatch) and RFT26 Output 6x (914.296 → 1031.439; newly commissioned
+machine, recent scatter 0.9 % fits the ±2 % band). Extended rule: percent bands
+propose only when recent scatter fits the band (n≥5); zero-width bands never.
+
+**Machine retirements.** LA414 + LA512: 1,180 SPC series disabled (data level;
+myQA history untouched). Coast = CST15 (unit 1) hidden from every SPC surface —
+the departmental alias resolved via myqa_centre_config.yaml ("CST not needed");
+its MPC pump keeps feeding but nothing SPC-facing tracks it (disable option
+open). Outback = OBK15 (unit 2) remains clinical and visible.
+
+**Open physicist action items (review-only queue, nothing auto-writable):**
+1. LA224 Output 10x / LA317 Output 10x / LA524 Output 6x — the LIVE monthly
+   list itself scatters 3–4 % (band ±2 %); measurement-process review needed,
+   then a deliberate reference/band decision (the pre-2024 process was tight,
+   sd 0.5 %).
+2. PTW Farmer Sr-90 "Avg Reading (120s)" — tolerance is zero-width (0,0,0,0);
+   set a real tolerance in myQA/QATrack.
+3. BCHC CT "Siemens Direct Laser Check 02 Y" — centre 1.05 mm vs ±1.0 mm action
+   with failing verdicts: genuine marginal drift, service/adjustment call.
+4. RFT26 Output 6x — reference now 1031.44; eyeball the next monthly result.
+
+**Follow-ups.** (a) After the next Sunday 02:00 myQA setup, confirm the applied
+references persist (hand-authored monthly lists — no clobber expected).
+(b) Monday 02:00 weekly backtest re-stamps the last 18 old-style forecast
+selections. (c) Forecast levels live fleet-wide: 98 tolerance-derived +
+99 sigma-fallback stamped; 1,125 series below the model window derive as data
+accrues. (d) spc-engine 7.3 shadow sign-off remains deferred (~2027-01).

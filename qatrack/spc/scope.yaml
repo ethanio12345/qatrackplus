@@ -228,13 +228,15 @@ dashboard:
   hidden_units:
     - "LA414"      # decommissioned 2026-03
     - "LA512"      # decommissioned 2024-07
-    - "CST15"      # retired (user directive 2026-12-11). No QATrack unit exists
-                   #   under this name — only legacy "Beam quality (kqqo)
-                   #   CST15-*" test-library names, which have no instances and
-                   #   no SPC series. Kept as a guard, not a working filter.
-                   #   OBK15 is CLINICAL (user correction 2026-12-11) — do not add.
+    - "Coast"      # CST15 (unit 1) — retired, not clinical (user directive
+                   #   2026-12-11: "CST not needed"). Departmental alias per
+                   #   myqa_centre_config.yaml. Data still pumps; hidden only.
+    - "CST15"      # alias guard for the departmental name (test-library
+                   #   names like "Beam quality (kqqo) CST15-*")
     - "TestLinac"  # test fixture units
     - "test"
+    # OBK15 = Outback (unit 2) is CLINICAL (user correction 2026-12-11) —
+    # deliberately NOT hidden.
 
   # Metric prominence tiers (fnmatch on metric_family, first match wins;
   # anything unmatched is "secondary"). Grounded in TG-142 / MPPG 8.b and the
